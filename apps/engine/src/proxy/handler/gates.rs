@@ -408,6 +408,7 @@ impl<'a> Exchange<'a> {
                         );
                         return Err(challenge.required_response(
                             &method,
+                            &target_uri,
                             request.headers(),
                             &binding,
                             &ray,

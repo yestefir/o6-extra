@@ -402,8 +402,14 @@ impl Service {
             if gateway {
                 self.observe(context, &input.site, ip, &input.ip, "challenged")
                     .await?;
-                self.challenge
-                    .required_response(&method, &headers, &scope, &ray, &assessment)
+                self.challenge.required_response(
+                    &method,
+                    &target.uri,
+                    &headers,
+                    &scope,
+                    &ray,
+                    &assessment,
+                )
             } else {
                 // The explicit challenge.page operation always renders the template.
                 self.challenge.page(&scope, &ray, &assessment)

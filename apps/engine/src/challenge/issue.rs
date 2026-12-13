@@ -97,12 +97,19 @@ impl Challenge {
     pub fn required_response(
         &self,
         method: &Method,
+        uri: &http::Uri,
         headers: &HeaderMap,
         scope: &Scope,
         ray: &str,
         assessment: &Assessment,
     ) -> Response<Body> {
-        if wants_page(method, headers) {
+        // An intermediary may strip the RSC header but retain Next's cache key.
+        let rsc = uri.query().is_some_and(|query| {
+            query
+                .split('&')
+                .any(|field| field.split('=').next() == Some("_rsc"))
+        });
+        if !rsc && wants_page(method, headers) {
             return self.page(scope, ray, assessment);
         }
         (

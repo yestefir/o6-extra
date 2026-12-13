@@ -12,6 +12,7 @@ from local_waf import exchange, running_waf
 ROUTES = {
     "/": ("text/html", b"<p>home</p>"),
     "/workspace?_rsc=sample": ("text/x-component", b'0:["workspace"]'),
+    "/workspace?view=list&_rsc=sample": ("text/x-component", b'0:["list"]'),
     "/_payload.json": ("application/json", b'["nuxt"]'),
     "/api/items": ("application/json", b'{"items":[]}'),
     "/files/raw": ("application/octet-stream", bytes(range(256))),
@@ -39,6 +40,7 @@ def check(port, origin):
 
     cases = {
         "/workspace?_rsc=sample": {"RSC": "1", "Accept": "text/x-component"},
+        "/workspace?view=list&_rsc=sample": {"Accept": "text/html"},
         "/_payload.json": {"Accept": "*/*", "Sec-Fetch-Dest": "empty"},
         "/api/items": {"Accept": "application/json"},
         "/files/raw": {"Accept": "*/*", "Sec-Fetch-Mode": "cors"},
