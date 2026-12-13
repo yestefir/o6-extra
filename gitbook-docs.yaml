@@ -1,0 +1,12 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+site:
+  title: o6-extra Documentation
+  structure:
+    - type: space
+      key: documentation
+      title: Documentation
+      path: docs
+      default: true
+      content:
+        directory: ./
+        language: en
