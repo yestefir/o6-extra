@@ -1198,10 +1198,10 @@ components:
       additionalProperties: false
       required: [digest, source, base_digest, base_version]
       properties:
-        digest: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
+        digest: { type: string, pattern: "^[a-f0-9]{64}$" }
         source: { type: boolean, description: True selects files and false selects retained history }
-        base_digest: { type: string, pattern: "^[a-fA-F0-9]{64}$" }
-        base_version: { type: integer }
+        base_digest: { type: string, pattern: "^[a-f0-9]{64}$" }
+        base_version: { type: integer, minimum: 1 }
     RuleMatch:
       type: [object, "null"]
       properties:
