@@ -43,6 +43,7 @@ use queries::*;
 mod controls;
 use controls::*;
 mod config;
+mod rule_changes;
 use config::*;
 
 /// Nonces of signed requests already seen, kept across settings changes.
@@ -137,6 +138,9 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/events", get(list_events))
         .route("/v1/rules", get(rule_categories))
         .route("/v1/rules/status", get(rule_status))
+        .route("/v1/rules/versions", get(rule_changes::versions))
+        .route("/internal/rules/preview", post(rule_changes::preview))
+        .route("/internal/rules/activate", post(rule_changes::activate))
         .route("/v1/runtime/status", get(runtime_status))
         .route("/v1/frameworks", get(framework_status))
         .route("/v1/migrations", get(migrations))

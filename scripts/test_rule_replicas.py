@@ -9,6 +9,10 @@ import time
 
 from local_waf import exchange, running_waf
 
+VERSIONS = "/v1/rules/versions"
+PREVIEW = "/internal/rules/preview"
+ACTIVATE = "/internal/rules/activate"
+
 
 class Origin(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -52,7 +56,38 @@ def check_rules(waf, active, inactive):
     assert exchange(waf.proxy, "GET", "/" + inactive, headers)[0] == 200
 
 
+def selection(state, digest, source=False):
+    return {"base_digest": state["digest"], "base_version": state["version"],
+            "digest": digest, "source": source}
+
+
+def check_local(binary, root, origin):
+    path = root / "local"
+    write_rules(path, "original")
+    with running_waf(binary, path, origin, mode="block") as waf:
+        assert exchange(waf.admin, "POST", ACTIVATE, body=b"{}")[0] == 401
+        write_rules(path, "new")
+        state = waf.get(VERSIONS)
+        change = selection(state, state["source_digest"], source=True)
+        diff = waf.signed("POST", PREVIEW, change)
+        assert {(c["name"], c["change"]) for c in diff["changes"]} == {
+            ("rule-original", "removed"), ("rule-new", "added")}
+        check_rules(waf, "original", "new")
+        write_rules(path, "changed")
+        waf.signed("POST", ACTIVATE, change, expected=409)
+        write_rules(path, "new")
+        assert waf.signed("POST", ACTIVATE, change)["version"] == 2
+        check_rules(waf, "new", "original")
+        current = waf.get(VERSIONS)
+        assert current["history"] == [state["digest"]]
+        rollback = selection(current, state["digest"])
+        assert waf.signed("POST", ACTIVATE, rollback)["version"] == 3
+        check_rules(waf, "original", "new")
+        waf.signed("POST", ACTIVATE, change, expected=409)
+
+
 def check(binary, root, origin):
+    check_local(binary, root, origin)
     postgres = {"url": os.environ["WAF_TEST_POSTGRES_URL"]}
     publisher, stale = root / "publisher", root / "stale"
     write_rules(publisher, "current")
@@ -72,6 +107,21 @@ def check(binary, root, origin):
         with running_waf(binary, stale, origin, mode="block", reload_seconds=1, postgres=postgres) as restarted:
             wait_for_version(restarted, 2)
             check_rules(restarted, "next", "previous")
+            state = restarted.get(VERSIONS)
+            assert state["persistent"] and state["history"] == [initial["digest"]]
+            rollback = selection(state, initial["digest"])
+            assert restarted.signed("POST", PREVIEW, rollback)["changes"]
+            assert restarted.signed("POST", ACTIVATE, rollback)["version"] == 3
+            first.signed("POST", ACTIVATE, rollback, expected=409)
+            for waf in (first, restarted):
+                wait_for_version(waf, 3)
+                check_rules(waf, "current", "next")
+            state = first.get(VERSIONS)
+            publish = selection(state, state["source_digest"], source=True)
+            assert first.signed("POST", ACTIVATE, publish)["version"] == 4
+            for waf in (first, restarted):
+                wait_for_version(waf, 4)
+                check_rules(waf, "next", "current")
 
 
 if __name__ == "__main__":
@@ -81,4 +131,4 @@ if __name__ == "__main__":
             check(sys.argv[1], Path(tmp), origin)
         finally:
             origin.shutdown()
-    print("Restarting an older replica preserved the shared rules")
+    print("Local and shared previews, publication, stale restarts and rollback passed")

@@ -33,7 +33,7 @@ class LocalWaf:
     def get(self, path):
         return self.signed("GET", path)
 
-    def signed(self, method, path, data=None):
+    def signed(self, method, path, data=None, *, expected=200):
         stamp, nonce = str(int(time.time())), secrets.token_hex(16)
         body = json.dumps(data).encode() if data is not None else None
         digest = sha256(body or b"").hexdigest()
@@ -44,7 +44,7 @@ class LocalWaf:
             "X-WAF-Date": stamp, "X-WAF-Nonce": nonce, "X-WAF-Content-SHA256": digest,
             "Content-Type": "application/json",
         }, body)
-        if status != 200:
+        if status != expected:
             raise RuntimeError(f"Management request failed with HTTP {status}")
         return json.loads(body)
 

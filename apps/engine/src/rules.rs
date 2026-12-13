@@ -105,7 +105,7 @@ struct RuleFile {
     disable: Vec<String>,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct Pattern {
     #[serde(alias = "name", deserialize_with = "deserialize_default_on_null")]
@@ -144,6 +144,12 @@ pub struct RulePatterns {
     pub requests: Option<Vec<Pattern>>,
     pub responses: Option<Vec<Pattern>>,
     pub user_agents: Option<Vec<Pattern>>,
+}
+
+impl Pattern {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 #[derive(Clone)]

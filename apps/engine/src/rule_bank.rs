@@ -25,6 +25,8 @@ use crate::{
 
 type RuleError = Box<dyn Error + Send + Sync>;
 
+pub mod changes;
+
 #[derive(Clone)]
 pub struct RuleSnapshot {
     core: RuleSet,
@@ -99,6 +101,7 @@ pub struct RuleBank {
     source_digest: RwLock<String>,
     active: ArcSwap<RuleSnapshot>,
     history: Mutex<VecDeque<Arc<RuleSnapshot>>>,
+    update: tokio::sync::Mutex<()>,
     reload_successes: AtomicU64,
     reload_failures: AtomicU64,
 }
@@ -166,6 +169,7 @@ impl RuleBank {
             source_digest: RwLock::new(snapshot.digest.clone()),
             active: ArcSwap::from_pointee(snapshot),
             history: Mutex::new(VecDeque::new()),
+            update: tokio::sync::Mutex::new(()),
             reload_successes: AtomicU64::new(0),
             reload_failures: AtomicU64::new(0),
         })
@@ -275,6 +279,7 @@ impl RuleBank {
         snapshot.version = previous.version + u64::from(changed);
         if changed && snapshot.persistent_version == 0 {
             let mut history = self.history.lock().expect("rule history lock poisoned");
+            history.retain(|entry| entry.digest != snapshot.digest);
             history.push_back(previous);
             if history.len() > 5 {
                 history.pop_front();
@@ -406,6 +411,7 @@ impl RuleBank {
                 _ = stop.wait_for(|stopping| *stopping) => return,
                 () = tokio::time::sleep(interval) => {}
             }
+            let _guard = self.update.lock().await;
             if read_files && last_source_check.elapsed() >= source_interval {
                 last_source_check = tokio::time::Instant::now();
                 let bank = self.clone();

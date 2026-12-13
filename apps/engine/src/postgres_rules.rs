@@ -103,15 +103,29 @@ impl Database {
         })
     }
 
+    pub async fn previous_rule_digests(&self) -> Result<Vec<String>, sqlx::Error> {
+        let pool = self.migrated_pool()?;
+        timeout(
+            TIMEOUT,
+            sqlx::query_scalar(
+                "SELECT digest FROM waf_rule_snapshots
+             WHERE digest <> (SELECT digest FROM waf_rule_state WHERE id)
+             ORDER BY created_at DESC, id DESC LIMIT 5",
+            )
+            .fetch_all(pool),
+        )
+        .await
+        .map_err(|_| sqlx::Error::PoolTimedOut)?
+    }
+
     pub async fn activate_rules(
         &self,
         digest: &str,
         rules: &StoredRules,
         expected_version: i64,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<Option<i64>, sqlx::Error> {
         self.activate_rules_inner(digest, rules, Some(expected_version))
             .await
-            .map(|_| ())
     }
 
     pub async fn activate_rules_rpc(

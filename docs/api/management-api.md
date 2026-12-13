@@ -41,6 +41,9 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/top-ips`](#events) | Most active offending addresses |
 | [`GET /v1/rules`](#rules) | Category switches |
 | [`GET /v1/rules/status`](#rules) | Loaded rule version |
+| [`GET /v1/rules/versions`](#review-and-activate-rules) | Source, active and retained digests |
+| [`POST /internal/rules/preview`](#review-and-activate-rules) | Compare rules before publication |
+| [`POST /internal/rules/activate`](#review-and-activate-rules) | Publish files or restore a retained set |
 | [`GET /v1/rate-limit`](#rate-limit) | Quota state |
 | [`GET /v1/bans`](#bans) | Active bans |
 | [`POST /v1/bans`](#bans) | Ban an address |
@@ -325,8 +328,36 @@ without it.
 ```
 
 `source_changed: true` means the local rule files differ from the active set; see
-[rule versions](../rules.md#rule-versions-with-postgresql). There is no endpoint
-to reload or roll back rules.
+[rule versions](../rules.md#rule-versions-with-postgresql).
+
+### Review and activate rules
+
+On the single-process proxy, `GET /v1/rules/versions` returns the active
+`digest`, `version`, the current on-disk `source_digest` (null if unreadable),
+`persistent` and a `history` array of up to five previous digests, newest
+first. With PostgreSQL, `version` is the shared version installed on this
+replica. Wait for a nonzero version before making changes.
+
+Send the following fields as JSON to `POST /internal/rules/preview`.
+
+| Field | Meaning |
+|---|---|
+| `base_digest`, `base_version` | Active digest and version returned by the versions endpoint |
+| `source` | True to publish the files on disk, false to restore a retained snapshot |
+| `digest` | Reviewed source digest or a retained digest |
+
+The response lists `changes` with a rule name, site (null for the core rules)
+and change type (`added`, `removed`, `changed`, `moved`). An empty list can
+mean only file formatting changed. To activate, submit the same selection to
+`POST /internal/rules/activate`. A successful response gives the new version
+and digest. A restore creates a new version. A stale selection returns 409,
+invalid rules return 422 and unavailable storage returns 503.
+
+With PostgreSQL, publication commits before the replicas poll. Check each
+replica's installed version and digest after publishing. Without PostgreSQL
+history is process-local and restarting reloads the rules from disk. Neither
+operation modifies the source files. To review every change before it becomes
+active, set `rule_reload_interval_seconds: 0` on every replica.
 
 ## Rate limit
 
