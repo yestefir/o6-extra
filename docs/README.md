@@ -1,5 +1,15 @@
 # o6-extra WAF documentation
 
+o6-extra is a Rust web application firewall and reverse proxy. It inspects
+requests and responses, applies protection policies, and routes traffic to
+your applications.
+
+The project is in alpha. Read [Production acceptance](production-acceptance.md)
+before deploying it to protect production traffic.
+
+Start with [Getting started](getting-started.md) to run the WAF, then use the
+configuration and protection guides to adapt it to your sites.
+
 ## Start here
 
 | Guide | Contents |
@@ -16,6 +26,7 @@
 |---|---|
 | [Traffic inspection](protection.md) | Requests, responses, streams and WebSockets |
 | [Rules](rules.md) | Format, categories, exclusions, reload |
+| [Attack playbooks](playbooks.md) | Multi-stage attack detection |
 | [Rate limiting](rate-limiting.md) | Profiles, bans, shared quotas |
 | [Browser challenge](challenge.md) | Proof of work, automation blocking, adaptive difficulty |
 | [Page templates](page-templates.md) | Liquid templates for the challenge and maintenance pages |
