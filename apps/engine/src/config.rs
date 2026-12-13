@@ -289,9 +289,8 @@ impl DataApi {
                 || secret.bytes().any(|byte| byte.is_ascii_whitespace())
             {
                 return Err(
-                "data_api.enabled requires a secret_key of at least 32 bytes without whitespace"
-                    .into(),
-            );
+                    "data_api secret_key must be at least 32 bytes without whitespace".into(),
+                );
             }
         }
         let listen = self.listen.trim();
