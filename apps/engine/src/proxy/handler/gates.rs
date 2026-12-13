@@ -98,7 +98,7 @@ impl<'a> Exchange<'a> {
         method: &Method,
     ) -> Stage<()> {
         let &Exchange {
-            state,
+            site,
             mode,
             modules,
             ..
@@ -109,7 +109,7 @@ impl<'a> Exchange<'a> {
         let forwarded_proto = &admitted.forwarded_proto;
         if let Some(clients) = modules
             && scope.category_enabled("path_shield")
-            && let Some(violation) = state.shield_violation(
+            && let Some(violation) = site.shield_violation(
                 &target_uri,
                 &method,
                 request.headers(),
@@ -269,12 +269,12 @@ impl<'a> Exchange<'a> {
         if let Some(challenge) = &state.challenge {
             let is_verify = request.uri().path() == challenge::VERIFY_PATH;
             let shielded =
-                scope.category_enabled("path_shield") && state.paths.is_shielded(target_uri.path());
+                scope.category_enabled("path_shield") && site.paths.is_shielded(target_uri.path());
             let requires_page = method == Method::GET
                 && !challenge.exempt(
                     &site.site.name,
                     target_uri.path(),
-                    state.paths.is_static(target_uri.path()),
+                    site.paths.is_static(target_uri.path()),
                 );
             let forced = self
                 .challenge_forced

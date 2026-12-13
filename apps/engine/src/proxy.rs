@@ -62,6 +62,8 @@ use replies::*;
 
 struct SiteRuntime {
     site: Site,
+    paths: InspectionPaths,
+    trusted_domains: Vec<String>,
     exclusions: Arc<[Exclusion]>,
     permits: Arc<Semaphore>,
     modular_active: Arc<AtomicUsize>,
@@ -85,8 +87,6 @@ pub struct AppState {
     rules: Arc<RuleBank>,
     mode: Mode,
     categories: HashMap<String, bool>,
-    paths: InspectionPaths,
-    trusted_domains: Vec<String>,
     tunnels: TaskTracker,
     events: Arc<Store>,
     reputation: Option<Arc<reputation::Store>>,

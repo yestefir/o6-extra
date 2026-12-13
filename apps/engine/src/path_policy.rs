@@ -21,6 +21,26 @@ pub struct InspectionPaths {
     pub(crate) trusted_domains: Vec<String>,
 }
 
+/// A missing list inherits the global policy. An explicit empty list clears it.
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SitePaths {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private: Option<AllowedPaths>,
+    #[serde(alias = "static", skip_serializing_if = "Option::is_none")]
+    static_paths: Option<AllowedPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_inspect: Option<AllowedPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shielded: Option<AllowedPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    xml_body: Option<AllowedPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    multipart_body: Option<AllowedPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trusted_domains: Option<Vec<String>>,
+}
+
 impl Default for InspectionPaths {
     fn default() -> Self {
         Self {
@@ -39,6 +59,29 @@ impl Default for InspectionPaths {
 }
 
 impl InspectionPaths {
+    pub fn for_site(&self, site: Option<&SitePaths>) -> Self {
+        let Some(site) = site else {
+            return self.clone();
+        };
+        Self {
+            private: site.private.as_ref().unwrap_or(&self.private).clone(),
+            static_paths: site
+                .static_paths
+                .as_ref()
+                .unwrap_or(&self.static_paths)
+                .clone(),
+            no_inspect: site.no_inspect.as_ref().unwrap_or(&self.no_inspect).clone(),
+            shielded: site.shielded.as_ref().unwrap_or(&self.shielded).clone(),
+            xml_body: site.xml_body.as_ref().unwrap_or(&self.xml_body).clone(),
+            multipart_body: site
+                .multipart_body
+                .as_ref()
+                .unwrap_or(&self.multipart_body)
+                .clone(),
+            trusted_domains: Vec::new(),
+        }
+    }
+
     pub fn is_static(&self, path: &str) -> bool {
         self.static_paths.matches_decoded(path)
     }

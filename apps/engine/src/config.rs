@@ -300,6 +300,8 @@ pub struct Site {
     pub mode: Option<Mode>,
     pub rules_overlay_dir: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub paths: Option<crate::path_policy::SitePaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub exclusions: Option<Vec<Exclusion>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit_profiles: Option<Vec<RateProfile>>,

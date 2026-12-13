@@ -17,6 +17,16 @@ impl AppState {
         let sites = sites
             .into_iter()
             .map(|site| SiteRuntime {
+                paths: cfg.paths.for_site(site.paths.as_ref()),
+                trusted_domains: site
+                    .paths
+                    .as_ref()
+                    .and_then(|paths| paths.trusted_domains.as_ref())
+                    .unwrap_or(&cfg.trusted_domains)
+                    .iter()
+                    .map(|value| value.trim().trim_matches('.').to_ascii_lowercase())
+                    .filter(|value| !value.is_empty())
+                    .collect(),
                 exclusions: site
                     .exclusions
                     .clone()
@@ -47,13 +57,6 @@ impl AppState {
             rules,
             mode: cfg.mode,
             categories: cfg.rules.clone(),
-            paths: cfg.paths.clone(),
-            trusted_domains: cfg
-                .trusted_domains
-                .iter()
-                .map(|value| value.trim().trim_matches('.').to_ascii_lowercase())
-                .filter(|value| !value.is_empty())
-                .collect(),
             tunnels,
             events,
             reputation: None,

@@ -47,8 +47,6 @@ prioritized by real security impact, measurable evidence and a safe way back.
   failures.
 - Browser challenge automation signals are reported by the client and can be
   bypassed ([details](challenge.md#automation-blocking)).
-- Inspection path settings are shared across sites
-  ([details](multi-site.md#what-can-differ-per-site)).
 
 ## Current acceptance status
 

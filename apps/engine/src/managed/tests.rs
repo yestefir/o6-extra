@@ -31,6 +31,10 @@ upstream: "http://127.0.0.1:3000"
 mode: monitor
 allowed_methods: [GET, POST]
 allowed_paths: ['^/api/', '^/status$']
+paths:
+  shielded: ['^/api/private']
+  no_inspect: []
+  trusted_domains: [shop.test]
 max_body_bytes: 2048
 chunk_paths: [upload/chunk]
 ws_upstream: "http://127.0.0.1:3001"
@@ -53,6 +57,13 @@ exclusions:
     );
     assert!(loaded.allowed_paths.permits("/api/x"));
     assert!(!loaded.allowed_paths.permits("/other"));
+    let global: crate::path_policy::InspectionPaths =
+        serde_yaml::from_str("no_inspect: ['^/public/']\nxml_body: ['^/xml/']").unwrap();
+    let local = global.for_site(loaded.paths.as_ref());
+    assert!(local.is_shielded("/api/private"));
+    assert!(local.is_xml_body("/xml/data"));
+    assert!(!local.skip_response("/public/a"));
+    assert!(global.skip_response("/public/a"));
     let categories = Default::default();
     let scope = crate::rules::Scope::decoded(
         &categories,

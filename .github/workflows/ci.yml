@@ -72,6 +72,8 @@ jobs:
           python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
       - name: Verify proxy chain resolution and event attribution
         run: python ../../scripts/test_client_ip.py target/debug/waf target/acceptance-rules
+      - name: Verify site policy isolation through publication and restore
+        run: python ../../scripts/test_site_policies.py target/debug/waf target/acceptance-rules
       - name: Check rule publication and stale replica restarts
         env:
           WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/replica_acceptance

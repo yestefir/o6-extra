@@ -146,7 +146,9 @@ impl AppState {
             )
         })
     }
+}
 
+impl SiteRuntime {
     pub(super) async fn shield_response(
         &self,
         mode: Mode,

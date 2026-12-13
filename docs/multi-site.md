@@ -35,6 +35,7 @@ sites:
 | Upstream, WebSocket upstream and routes | `sites[]` |
 | `block` or `monitor` mode | `sites[].mode` |
 | Allowed methods and paths | `sites[].allowed_methods`, `allowed_paths` |
+| Inspection paths and trusted domains | `sites[].paths` |
 | Extra rules and disabled base rules | `sites[].rules_overlay_dir` |
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |
@@ -45,8 +46,27 @@ sites:
 Events, challenge state, rate limit buckets and adaptive difficulty are kept per
 site. A site inherits the global exclusions and rate limit profiles when its
 corresponding list is omitted. An explicit list replaces the inherited list.
-`[]` clears inherited exclusions or custom profiles. Inspection `paths`, rule
-category switches, IP lists and reputation bans apply to all sites.
+`[]` clears inherited exclusions or custom profiles. Rule category switches,
+IP lists and reputation bans apply to all sites.
+
+## Site inspection paths
+
+Inside a site, `paths` supports `private`, `static_paths`, `no_inspect`,
+`shielded`, `xml_body`, `multipart_body` and `trusted_domains`. Each list
+replaces its global counterpart independently. Omit a list to inherit it or
+use `[]` to clear it. For example, to inspect every response on the shop site
+and shield its checkout while keeping the global XML and upload paths:
+
+```yaml
+sites:
+  - name: shop
+    hosts: [shop.example.com]
+    listen: "0.0.0.0:8080"
+    upstream: "http://shop:3000"
+    paths:
+      no_inspect: []
+      shielded: ['^/checkout(?:/|$)']
+```
 
 ## Observe a new site first
 

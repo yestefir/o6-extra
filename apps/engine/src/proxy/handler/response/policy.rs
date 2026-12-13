@@ -25,7 +25,7 @@ impl<'a> Exchange<'a> {
         let target_uri = admitted.target_uri.clone();
         let response_inspection_enabled = !is_head
             && state.limits.response_inspection_bytes > 0
-            && !state.paths.skip_response(target_uri.path())
+            && !self.site.paths.skip_response(target_uri.path())
             && (modules.is_some() || rules.has_response_body_rules(status.as_u16(), &scope));
         let response_has_body = declared_length != Some(0);
         if response_inspection_enabled && response_has_body && status == StatusCode::PARTIAL_CONTENT
