@@ -2,6 +2,11 @@
 
 Rules are YAML files in `rules_dir`. Edit the rule sources in
 [`o6-extra-rules/rules/commons`](https://github.com/yestefir/o6-extra-rules/tree/main/rules/commons).
+Framework signatures and playbooks are also maintained in the separate
+[o6-extra-rules repository](https://github.com/yestefir/o6-extra-rules). Its
+[releases](https://github.com/yestefir/o6-extra-rules/releases) supply the signed
+bundles used by the engine; changing the source repository alone does not update
+an installed deployment.
 The container verifies the pinned, signed rules release during its build and
 installs it at `/opt/waf/rules`. The installed common files are:
 

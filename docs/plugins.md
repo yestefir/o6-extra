@@ -50,6 +50,8 @@ The [WIT contract](../apps/engine/wit/plugin.wit) defines the
 `o6-extra:plugins@1.0.0` observer API. The
 [Rust example](../apps/engine/examples/status-counter/src/lib.rs) uses that
 contract for both event input and the host counter function.
+See the [plugin API reference](api/plugin-api.md) for the contract, event fields,
+counter rules and runtime limits.
 Plugins built against the earlier experimental namespace need a rebuild
 against this contract.
 
