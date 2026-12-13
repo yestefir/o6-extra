@@ -22,13 +22,16 @@ Normal startup logs each rejected file and loads compatible plugins. Run
 `waf --check waf.yml` to make a rejected plugin or an unreadable plugin
 directory fail validation before deployment.
 
-## Build the example
+## Build and test the examples
 
 From `apps/engine`, use the Rust target that produces Wasm components:
 
 ```sh
 rustup target add wasm32-wasip2
-cargo build --locked --manifest-path examples/status-counter/Cargo.toml --release --target wasm32-wasip2 --target-dir target/plugin-examples
+cargo build --locked --manifest-path examples/Cargo.toml --workspace --release --target wasm32-wasip2 --target-dir target/plugin-examples
+export WAF_TEST_PLUGIN_COMPONENT=target/plugin-examples/wasm32-wasip2/release/status_counter.wasm
+export WAF_TEST_LATENCY_COMPONENT=target/plugin-examples/wasm32-wasip2/release/latency_counter.wasm
+cargo test --locked --bin waf plugins::tests::example_component_processes_response_events
 ```
 
 Copy `target/plugin-examples/wasm32-wasip2/release/status_counter.wasm` to the
@@ -43,6 +46,26 @@ waf_plugin_counter_total{plugin="status-counter",site="default",counter="server_
 For Compose, scrape from inside the container using
 `docker compose exec -T waf curl -fsS http://127.0.0.1:9100/metrics`. Metrics
 update asynchronously after the HTTP response is selected.
+
+The [latency observer](../apps/engine/examples/latency-counter/src/lib.rs)
+uses one counter per response. Install `latency_counter.wasm` from the same
+build directory as `latency-counter.wasm`. Its counters group time to response
+headers into `under_100ms`, `from_100_to_499ms` and `at_least_500ms`.
+The test loads both components together and checks their output at the
+bucket boundaries. These example thresholds only illustrate the API.
+
+CI packages the tested components with valid filenames, the matching WIT
+contract and a checksum file in `wasm-observers-<commit>`. Select a trusted
+build of the intended commit. After extracting it, run
+`sha256sum --check SHA256SUMS` inside the directory to check file integrity.
+Copy only the desired components to the plugin directory. Run the engine
+configuration check and confirm `waf_plugin_active` after restarting.
+
+To develop a new observer, copy one example to a sibling directory, change
+the package name and add it to the workspace in `examples/Cargo.toml`.
+Build once without `--locked` to update the shared lockfile. Use fixed counter
+names and extend the event test with deterministic inputs and expected
+counter values before deploying a component.
 
 ## Plugin API
 

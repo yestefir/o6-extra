@@ -61,12 +61,25 @@ jobs:
           targets: wasm32-wasip2
       - run: cargo fmt --all -- --check
       - run: cargo check --locked --bins
-      - name: Build example Wasm component
-        run: cargo build --locked --manifest-path examples/status-counter/Cargo.toml --release --target wasm32-wasip2 --target-dir target/plugin-examples
+      - name: Build example Wasm observers
+        run: |
+          cargo fmt --manifest-path examples/Cargo.toml --all -- --check
+          cargo build --locked --manifest-path examples/Cargo.toml --workspace --release --target wasm32-wasip2 --target-dir target/plugin-examples
+          mkdir -p target/observers
+          cp target/plugin-examples/wasm32-wasip2/release/status_counter.wasm target/observers/status-counter.wasm
+          cp target/plugin-examples/wasm32-wasip2/release/latency_counter.wasm target/observers/latency-counter.wasm
+          cp wit/plugin.wit target/observers/
+          cd target/observers
+          sha256sum *.wasm plugin.wit > SHA256SUMS
       - name: Run tests
         env:
-          WAF_TEST_PLUGIN_COMPONENT: target/plugin-examples/wasm32-wasip2/release/status_counter.wasm
+          WAF_TEST_PLUGIN_COMPONENT: target/observers/status-counter.wasm
+          WAF_TEST_LATENCY_COMPONENT: target/observers/latency-counter.wasm
         run: cargo test --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-observers-${{ github.sha }}
+          path: apps/engine/target/observers
       - name: Check browser navigation and background requests through the proxy
         run: |
           cargo build --locked --bin waf

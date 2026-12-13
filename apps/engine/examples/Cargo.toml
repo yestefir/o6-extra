@@ -1,0 +1,6 @@
+[workspace]
+members = ["status-counter", "latency-counter"]
+resolver = "3"
+
+[workspace.dependencies]
+wit-bindgen = "0.57"
