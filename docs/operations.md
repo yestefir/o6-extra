@@ -64,6 +64,14 @@ postgres:
   `/v1/history` `500`. Queue overflow and write errors are visible in the
   database counters afterwards.
 - Expired events are purged at startup and periodically.
+- With the built-in writer, set `event_retention_days` inside a site to keep
+  its events for a shorter or longer period than `postgres.retention_days`.
+  The initial purge reads published settings. Changes apply at the next purge.
+  Unnamed events and sites without an override use the global retention period,
+  as do events from removed or renamed sites. Shared visitor and identity data
+  keep their own global policies.
+- Match retention settings across all database writers before extending a
+  retention period. Rolling back settings cannot recover deleted events.
 
 ### Redis
 

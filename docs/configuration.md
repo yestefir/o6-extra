@@ -242,6 +242,7 @@ Process logs go to standard error. `RUST_LOG` sets the filter (default
 |---|---|---|
 | `postgres.url` | empty (off) | Connection URL |
 | `postgres.retention_days` | `90` | Event retention |
+| `sites[].event_retention_days` | inherited | Positive number of days to keep this site's PostgreSQL events with the built-in writer |
 | `postgres.purge_interval_minutes` | `60` | Purge interval |
 | `postgres.migrations_run` | `true` | Apply schema migrations at startup |
 | `postgres.migrations_allow_drift` | `false` | Tolerate changed migration checksums |

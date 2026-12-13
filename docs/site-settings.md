@@ -23,7 +23,8 @@ with; new requests use the new ones.
 Everything on a site: `hosts`, `upstream`, `mode`, `allowed_methods`,
 `allowed_paths`, `ws_upstream`, `ws_routes`, body and concurrency limits,
 `identity`, and adding or removing a site that uses an address already served.
-`paths`, `rules`, `ip_filter`, `exclusions` and `rate_limit_profiles` can also be
+`paths`, `rules`, `ip_filter`, `reputation`, `challenge_profile`,
+`event_retention_days`, `exclusions` and `rate_limit_profiles` can also be
 saved and published as site fields through the management API. Omit a field
 to use its global setting.
 

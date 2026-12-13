@@ -147,6 +147,14 @@ async fn serve(
         && cfg
             .sites
             .iter()
+            .any(|site| site.event_retention_days.is_some())
+    {
+        return Err("site event retention requires the built-in PostgreSQL writer".into());
+    }
+    if modular.is_some()
+        && cfg
+            .sites
+            .iter()
             .any(|site| site.challenge_profile.is_some())
     {
         return Err("configure challenge profiles on the challenge module".into());
@@ -173,7 +181,7 @@ async fn serve(
     }
     let site_tls = site_tls::Runtime::new(&cfg, site_tls_plan)?;
     let (database, mut database_writer) = database_options
-        .map(|options| postgres::Database::start(options, &cfg.postgres, true))
+        .map(|options| postgres::Database::start(options, &cfg.postgres, &cfg.sites, true))
         .unzip();
     let visitor_history = database
         .as_ref()

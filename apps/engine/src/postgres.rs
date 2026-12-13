@@ -32,6 +32,7 @@ mod migrations;
 pub use connection::options;
 mod bans;
 mod history;
+mod retention;
 mod writer;
 
 pub mod rpc;
@@ -83,6 +84,7 @@ struct MigrationItem {
 
 pub struct Database {
     pool: PgPool,
+    retention: arc_swap::ArcSwap<retention::Retention>,
     max_connections: u32,
     min_idle_connections: u32,
     health_check_period: Duration,

@@ -39,6 +39,7 @@ sites:
 | Rule category switches | `sites[].rules` |
 | IP allow and block lists, empty User-Agent checks | `sites[].ip_filter` |
 | Shared, isolated or disabled IP reputation | [`sites[].reputation`](client-policies.md#site-reputation) |
+| PostgreSQL event retention | `sites[].event_retention_days` |
 | Extra rules and disabled base rules | `sites[].rules_overlay_dir` |
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |

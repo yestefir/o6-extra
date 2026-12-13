@@ -91,9 +91,10 @@ jobs:
         with:
           name: synthetic-traffic-report
           path: apps/engine/target/traffic-report.json
-      - name: Run Redis tests
+      - name: Run Redis and PostgreSQL tests
         env:
           WAF_TEST_REDIS_URL: redis://127.0.0.1:6379/
+          WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres
         run: cargo test --locked -- --ignored
 
   console:

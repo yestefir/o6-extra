@@ -359,6 +359,8 @@ pub struct Site {
     pub ip_filter: Option<SiteIpFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reputation: Option<SiteReputation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_retention_days: Option<i32>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

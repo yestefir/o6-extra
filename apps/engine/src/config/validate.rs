@@ -97,6 +97,15 @@ impl Config {
         let mut names = std::collections::HashSet::new();
         let mut listens = std::collections::HashMap::<String, Vec<&str>>::new();
         for site in &mut self.sites {
+            if let Some(days) = site.event_retention_days
+                && (days <= 0 || self.postgres.url.is_empty())
+            {
+                return Err(format!(
+                    "site {}: event_retention_days requires a positive value and postgres.url",
+                    site.name
+                )
+                .into());
+            }
             if let Some(settings) = &site.reputation {
                 let policy = settings.effective(&self.reputation);
                 if (policy.enabled && !self.reputation.enabled)
