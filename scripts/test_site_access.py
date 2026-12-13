@@ -1,6 +1,7 @@
 """Verify site permissions at the signed management listener."""
 from http.server import ThreadingHTTPServer
 import secrets
+import hashlib
 import sys
 import threading
 
@@ -44,6 +45,15 @@ def check(root, viewer, admin):
     admin.signed("PUT", "/internal/challenge/sites", update)
     states = root.get("/v1/challenge/sites?site=test&site=other")["sites"]
     assert not states["test"]["enabled"] and states["other"]["enabled"]
+    viewer.signed("GET", "/v1/audit", expected=403)
+    audit = root.get("/v1/audit")
+    assert audit["source"] == "memory"
+    rows = audit["entries"]
+    assert rows[0]["status"] == 403 and rows[0]["role"] == "viewer"
+    assert rows[1]["actor"] == hashlib.sha256(admin.key.encode()).hexdigest()[:16]
+    assert rows[1]["site"] == "test" and rows[1]["status"] == 200
+    assert any(row["path"] == "/internal/config/publish" for row in rows)
+    assert all(value not in str(rows) for value in [admin.key, admin.secret, "192.0.2.10", "?site="])
 
 
 if __name__ == "__main__":

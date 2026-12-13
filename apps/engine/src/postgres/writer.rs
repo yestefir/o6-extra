@@ -334,6 +334,11 @@ impl Database {
             .await?;
         tx.commit().await?;
 
+        sqlx::query("DELETE FROM waf_management_audit WHERE recorded_at < now() - make_interval(days => $1)")
+            .bind(retention_days)
+            .execute(&self.pool)
+            .await?;
+
         let mut tx = self.pool.begin().await?;
         sqlx::raw_sql("SET LOCAL statement_timeout = '30s';")
             .execute(&mut *tx)

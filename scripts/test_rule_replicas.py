@@ -155,6 +155,11 @@ def check(binary, root, origin):
             assert restarted.signed("POST", PREVIEW, rollback)["changes"]
             assert restarted.signed("POST", ACTIVATE, rollback)["version"] == 3
             first.signed("POST", ACTIVATE, rollback, expected=409)
+            audit = restarted.get("/v1/audit")
+            assert audit["source"] == "postgres" and not audit["write_errors"]
+            assert [(row["path"], row["status"]) for row in audit["entries"][:2]] == [
+                (ACTIVATE, 409), (ACTIVATE, 200)]
+            assert audit["entries"][0]["actor"] != audit["entries"][1]["actor"]
             for waf in (first, restarted):
                 wait_for_version(waf, 3)
                 check_rules(waf, "current", "next")

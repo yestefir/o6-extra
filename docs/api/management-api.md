@@ -46,6 +46,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`POST /internal/rules/activate`](#review-and-activate-rules) | Publish files or restore a retained set |
 | [`GET /v1/rate-limit`](#rate-limit) | Quota state |
 | [`GET /v1/bans`](#bans) | Active bans |
+| [`GET /v1/audit`](#management-audit) | Recent management requests, global administrator only |
 | [`POST /v1/bans`](#bans) | Ban an address |
 | [`DELETE /v1/bans`](#bans) | Remove a ban |
 | [`GET /v1/challenge`](#challenge) | Challenge statistics |
@@ -161,6 +162,22 @@ reports the key's own `role` and `site`.
 The server supplies the site for event and history queries when omitted.
 For other reads and the site ban endpoints include `?site=shop`. Use the
 body's `site` field for switch updates. Out-of-scope requests return 403.
+
+## Management audit
+
+`GET /v1/audit` returns up to 500 entries, newest first. The built-in
+listener records signed POST, PUT and DELETE requests, including previews,
+and permission denials after authentication. Each entry contains `at`
+(Unix seconds), `actor` (first 16 hexadecimal characters of SHA-256 of the
+access key ID), `role`, target `site` when available, `method`, `path` and
+HTTP `status`. The log omits request bodies, headers and query strings.
+
+`source` is `postgres` for shared history, `memory` for one process without
+database storage, or `fallback` for the local log during a database read
+failure. Global PostgreSQL retention applies. Writes are best effort and
+do not roll back the original operation. Check `write_errors` on each
+replica for missed database writes since startup. Invalid signatures and
+successful reads are outside this log.
 
 ## Statistics and runtime
 

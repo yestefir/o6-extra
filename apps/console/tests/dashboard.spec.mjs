@@ -68,6 +68,11 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     }
     const routes = {
       '/v1/auth/verify': scope,
+      '/v1/audit': {
+        source: 'postgres', write_errors: 0,
+        entries: [{ at: 1760000000, actor: 'af8392ababcd9876', role: 'admin', site: null,
+          method: 'POST', path: '/internal/rules/activate', status: 409 }],
+      },
       '/internal/site-bans': bans,
       '/v1/config': config,
       '/internal/config/draft': { ...config, draft },
@@ -192,6 +197,13 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     expect(draft.sites[0].paths).toEqual({ private: ['^/staff'] })
     expect(draft.sites[0].rules).toBeUndefined()
 
+    await page.getByRole('button', { name: 'Audit log' }).click()
+    await expect(page.getByRole('cell', { name: 'POST /internal/rules/activate' })).toBeVisible()
+    await page.getByRole('searchbox').fill('409')
+    await expect(page.getByRole('cell', { name: 'af8392ababcd9876' })).toBeVisible()
+    await page.getByRole('searchbox').fill('200')
+    await expect(page.getByRole('cell', { name: 'af8392ababcd9876' })).toHaveCount(0)
+
     await page.getByRole('navigation').getByRole('button', { name: 'Protection', exact: true }).click()
     await page.getByLabel('Direct peer IP').fill('192.0.2.10')
     await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
@@ -220,6 +232,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       await expect(page.getByText('No active site bans')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Sites', exact: true })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Rule versions' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Audit log' })).toHaveCount(0)
       const addBan = page.getByRole('button', { name: 'Ban IP', exact: true })
       if (role === 'viewer') {
         await expect(addBan).toHaveCount(0)

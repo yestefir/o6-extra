@@ -51,16 +51,29 @@ pub(super) async fn authorize(
     request: Request,
     next: Next,
 ) -> Response {
-    match verify_signature(&state, request).await {
-        Ok(request) => next.run(request).await,
-        Err(response) => response,
+    let (request, permitted, entry) = match verify_signature(&state, request).await {
+        Ok(verified) => verified,
+        Err(response) => return response,
+    };
+    let response = if permitted {
+        next.run(request).await
+    } else {
+        api_error(StatusCode::FORBIDDEN, "outside site permissions")
+    };
+    if let Some(mut entry) = entry {
+        entry.status = response.status().as_u16();
+        state
+            .audit
+            .record(state.events.database.as_deref(), entry)
+            .await;
     }
+    response
 }
 
 pub(super) async fn verify_signature(
     state: &AdminState,
     request: Request,
-) -> Result<Request, Response> {
+) -> Result<(Request, bool, Option<audit::Entry>), Response> {
     let headers = request.headers();
     let authorization = single_header(headers, header::AUTHORIZATION.as_str())
         .and_then(|value| value.to_str().ok())
@@ -158,11 +171,15 @@ pub(super) async fn verify_signature(
             ));
         }
     }
-    if !account.principal.permits(&parts.method, &parts.uri, &body) {
-        return Err(api_error(StatusCode::FORBIDDEN, "outside site permissions"));
-    }
+    let permitted = account.principal.permits(&parts.method, &parts.uri, &body);
+    let entry = (!permitted || !matches!(parts.method, http::Method::GET | http::Method::HEAD))
+        .then(|| audit::Entry::new(&account.principal, &parts, &body));
     parts.extensions.insert(account.principal.clone());
-    Ok(Request::from_parts(parts, Body::from(body)))
+    Ok((
+        Request::from_parts(parts, Body::from(body)),
+        permitted,
+        entry,
+    ))
 }
 
 pub(super) fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a HeaderValue> {

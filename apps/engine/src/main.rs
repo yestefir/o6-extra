@@ -205,6 +205,7 @@ async fn serve(
     let (plugins, plugin_worker) = plugins::start(loaded_plugins);
     let proxy_timeouts = modular.as_ref().map(|runtime| runtime.timeouts);
     let shared = Arc::new(world::Shared {
+        audit: Default::default(),
         redis_state,
         identity,
         crawler: crawler.clone(),

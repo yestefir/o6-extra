@@ -17,6 +17,7 @@ const routes: Record<string, Partial<Record<WafMethod, string>>> = {
   'maintenance': { GET: '/v1/maintenance', PUT: '/internal/maintenance' },
   'frameworks': { GET: '/v1/frameworks' },
   'rules': { GET: '/v1/rules' },
+  'audit': { GET: '/v1/audit' },
   'site-bans': { GET: '/internal/site-bans', POST: '/internal/site-bans', DELETE: '/internal/site-bans' },
   'client-ip/resolve': { POST: '/internal/client-ip/resolve' },
   'rules/versions': { GET: '/v1/rules/versions' },

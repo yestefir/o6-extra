@@ -37,6 +37,7 @@ mod auth;
 pub(crate) use auth::callback_options;
 use auth::*;
 mod access;
+pub mod audit;
 use access::Principal;
 mod status;
 use status::*;
@@ -53,6 +54,7 @@ pub type ReplayNonces = Arc<Mutex<HashMap<String, Instant>>>;
 
 #[derive(Clone)]
 struct AdminState {
+    audit: Arc<audit::Log>,
     client_ips: Arc<waf::client_ip::Resolver>,
     accounts: Arc<HashMap<String, access::Account>>,
     replay_nonces: ReplayNonces,
@@ -85,6 +87,7 @@ struct CachedReadiness {
 }
 
 pub struct Services {
+    pub audit: Arc<audit::Log>,
     pub limiter: Arc<RateLimiter>,
     pub events: Arc<Store>,
     pub rules: Arc<RuleBank>,
@@ -106,6 +109,7 @@ pub(crate) struct IdentityCallback {
 
 pub fn router(cfg: &Config, services: Services) -> Router {
     let state = AdminState {
+        audit: services.audit,
         client_ips: Arc::new(waf::client_ip::Resolver::new(
             &cfg.trusted_proxies,
             &cfg.cloudflare_proxies,
@@ -131,6 +135,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
     };
     Router::new()
         .route("/v1/auth/verify", get(auth_verify))
+        .route("/v1/audit", get(audit::list))
         .route("/v1/rate-limit", get(rate_limit))
         .route("/v1/events", get(list_events))
         .route("/v1/rules", get(rule_categories))
