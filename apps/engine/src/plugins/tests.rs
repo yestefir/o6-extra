@@ -61,7 +61,8 @@ fn counter_names_and_series_are_bounded_and_site_labels_are_escaped() {
     );
     assert!(output.contains(r#"site="site\"with\\new\nline",counter="error_0"} 2"#));
     assert!(
-        output.contains("waf_plugin_counter_increments_rejected_total{plugin=\"status-counter\"} 44")
+        output
+            .contains("waf_plugin_counter_increments_rejected_total{plugin=\"status-counter\"} 44")
     );
 }
 
