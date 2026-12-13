@@ -50,6 +50,7 @@ pub type ReplayNonces = Arc<Mutex<HashMap<String, Instant>>>;
 
 #[derive(Clone)]
 struct AdminState {
+    client_ips: Arc<waf::client_ip::Resolver>,
     access_key: String,
     signing_key: Arc<hmac::Key>,
     replay_nonces: ReplayNonces,
@@ -103,6 +104,10 @@ pub(crate) struct IdentityCallback {
 
 pub fn router(cfg: &Config, services: Services) -> Router {
     let state = AdminState {
+        client_ips: Arc::new(waf::client_ip::Resolver::new(
+            &cfg.trusted_proxies,
+            &cfg.cloudflare_proxies,
+        )),
         access_key: cfg.data_api.access_key.clone(),
         signing_key: Arc::new(hmac::Key::new(
             hmac::HMAC_SHA256,
@@ -146,6 +151,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/readyz", get(readiness_details))
         .route("/metrics", get(metrics))
         .route("/internal/identity/link", post(link_identity))
+        .route("/internal/client-ip/resolve", post(diagnose_client_ip))
         .route("/internal/maintenance", put(set_maintenance))
         .route("/internal/challenge/sites", put(set_challenge_site))
         .route("/v1/config", get(get_config))

@@ -52,6 +52,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/maintenance`](#maintenance) | Global and site switches |
 | [`PUT /internal/maintenance`](#maintenance) | Change maintenance state |
 | [`POST /internal/identity/link`](#identity-link) | Vouch for a user's new address |
+| [`POST /internal/client-ip/resolve`](#client-ip-diagnostics) | Test a proxy chain without changing trust settings |
 | [`GET /v1/config`](#site-settings) | Live sites and the draft |
 | [`GET /v1/config/revisions`](#site-settings) | Published revisions |
 | [`GET /v1/config/revision`](#site-settings) | One revision with its sites |
@@ -213,6 +214,23 @@ Metric families: `waf_requests_total`, `waf_events_total`,
   }
 }
 ```
+
+## Client IP diagnostics
+
+Send a signed `POST /internal/client-ip/resolve` with the direct socket peer
+and optional `forwarded_for` and `cf_connecting_ip` strings. For example:
+
+```json
+{"peer":"192.0.2.10","forwarded_for":"203.0.113.19, 192.0.2.1"}
+```
+
+With both proxies trusted, the result is
+`{"trusted_peer":true,"resolution":{"ip":"203.0.113.19","source":"x-forwarded-for","skipped_hops":1}}`.
+The source may also be `peer` or `cf-connecting-ip`. A null resolution
+means the proxy would reject the metadata. HTTP 400 indicates invalid input.
+The single-process WAF uses the same resolver as ingress. This endpoint
+does not inspect live packets or update any proxy list. It is unavailable
+with a separate client IP module.
 
 ## Events
 

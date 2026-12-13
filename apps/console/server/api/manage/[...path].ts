@@ -16,6 +16,7 @@ const routes: Record<string, Partial<Record<WafMethod, string>>> = {
   'challenge/sites': { GET: '/v1/challenge/sites', PUT: '/internal/challenge/sites' },
   'maintenance': { GET: '/v1/maintenance', PUT: '/internal/maintenance' },
   'frameworks': { GET: '/v1/frameworks' },
+  'client-ip/resolve': { POST: '/internal/client-ip/resolve' },
 }
 
 export default defineEventHandler(async (event) => {

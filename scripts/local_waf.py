@@ -31,14 +31,19 @@ class LocalWaf:
         self.secret = secrets.token_hex(32)
 
     def get(self, path):
+        return self.signed("GET", path)
+
+    def signed(self, method, path, data=None):
         stamp, nonce = str(int(time.time())), secrets.token_hex(16)
-        digest = sha256(b"").hexdigest()
-        canonical = "\n".join(["GET", path, stamp, nonce, digest])
+        body = json.dumps(data).encode() if data is not None else None
+        digest = sha256(body or b"").hexdigest()
+        canonical = "\n".join([method, path, stamp, nonce, digest])
         signature = hmac.new(self.secret.encode(), canonical.encode(), sha256).hexdigest()
-        status, _, body = exchange(self.admin, "GET", path, {
+        status, _, body = exchange(self.admin, method, path, {
             "Authorization": f"WAF-HMAC-SHA256 Credential={self.key}, Signature={signature}",
             "X-WAF-Date": stamp, "X-WAF-Nonce": nonce, "X-WAF-Content-SHA256": digest,
-        })
+            "Content-Type": "application/json",
+        }, body)
         if status != 200:
             raise RuntimeError(f"Management request failed with HTTP {status}")
         return json.loads(body)

@@ -57,6 +57,8 @@ jobs:
           cargo build --locked --bin waf
           target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
           python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
+      - name: Verify proxy chain resolution and event attribution
+        run: python ../../scripts/test_client_ip.py target/debug/waf target/acceptance-rules
       - name: Check monitor decisions on labelled request and response samples
         run: |
           python ../../scripts/replay_traffic.py target/debug/waf target/acceptance-rules tests/acceptance/traffic.json | tee target/traffic-report.json

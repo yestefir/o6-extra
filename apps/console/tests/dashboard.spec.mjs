@@ -40,6 +40,11 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       '/v1/events': degraded ? { error: 'Events unavailable' } : request.url.endsWith('limit=1000') ? events : [],
       '/v1/rules/status': { status: 'loaded' },
       '/v1/rate-limit': { enabled: true },
+      '/v1/maintenance': { enabled: false, sites: {} },
+      '/v1/challenge/sites': { sites: {} },
+      '/internal/client-ip/resolve': {
+        trusted_peer: true, resolution: { ip: '203.0.113.19', source: 'x-forwarded-for', skipped_hops: 1 },
+      },
     }
     response.statusCode = !(path in routes) ? 404 : degraded && ['/v1/readyz', '/v1/events'].includes(path) ? 503 : 200
     response.setHeader('Content-Type', 'application/json')
@@ -101,6 +106,14 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([
       { path: '^/catalog\\.v2$', methods: ['GET'], rules: ['search-rule'] },
     ])
+    await page.getByRole('button', { name: 'Protection', exact: true }).click()
+    await page.getByLabel('Direct peer IP').fill('192.0.2.10')
+    await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
+    await page.getByRole('button', { name: 'Resolve IP' }).click()
+    await expect(page.locator('.diagnostics output')).toContainText('203.0.113.19')
+    await expect(page.locator('.diagnostics output')).toContainText('Trusted hops skipped in the chain: 1')
+    await page.getByLabel('Direct peer IP').fill('192.0.2.11')
+    await expect(page.locator('.diagnostics output')).toHaveCount(0)
     await page.getByRole('button', { name: 'Overview', exact: true }).click()
 
     degraded = true

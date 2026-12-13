@@ -1,5 +1,48 @@
 use super::*;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClientIpSample {
+    peer: IpAddr,
+    forwarded_for: Option<String>,
+    cf_connecting_ip: Option<String>,
+}
+
+pub(super) async fn diagnose_client_ip(
+    State(state): State<AdminState>,
+    request: Request,
+) -> Response {
+    if state.proxy_modules.is_some() {
+        return api_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "client IP resolution is delegated to a module",
+        );
+    }
+    let invalid = || api_error(StatusCode::BAD_REQUEST, "invalid client IP sample");
+    let Ok(body) = bounded_body(request, 20 * 1024, state.request_body_timeout).await else {
+        return invalid();
+    };
+    let Ok(sample) = serde_json::from_slice::<ClientIpSample>(&body) else {
+        return invalid();
+    };
+    let forwarded = sample.forwarded_for.as_deref();
+    let cloudflare = sample.cf_connecting_ip.as_deref();
+    if [forwarded, cloudflare]
+        .into_iter()
+        .flatten()
+        .any(|v| HeaderValue::from_str(v).is_err())
+    {
+        return invalid();
+    }
+    let result = state
+        .client_ips
+        .diagnose(forwarded, cloudflare, sample.peer);
+    private_json(serde_json::json!({
+        "trusted_peer": state.client_ips.trusts(sample.peer),
+        "resolution": result.ok(),
+    }))
+}
+
 impl CachedReadiness {
     pub(super) fn response(&self) -> Response {
         (self.status, private_json(self.public_body.clone())).into_response()
