@@ -2,7 +2,8 @@
 
 ## Run with Docker Compose
 
-Requirements: Docker with Docker Compose, and an HTTP application to protect.
+Requirements include Docker Compose with `up --wait` support and an HTTP
+application to protect.
 
 1. Run `git clone --recurse-submodules https://github.com/yestefir/o6-extra.git`.
    In an existing checkout, run `git submodule update --init` from the repository root.
@@ -10,6 +11,19 @@ Requirements: Docker with Docker Compose, and an HTTP application to protect.
    The script creates `.env` from `.env.example`, generates missing keys, builds
    the images and starts the services.
 3. Open `http://localhost:8080`.
+
+For a two-step installation, use `./scripts/up.sh --prepare` or
+`.\scripts\up.ps1 -Prepare`. This initializes or updates `.env` and validates
+Compose without starting services. Review the generated settings, choose
+the upstream and check the [upgrade steps](operations.md#upgrading) before
+changing an existing installation.
+
+To run prebuilt images, set `O6_EXTRA_VERSION` in `.env`, pull the selected
+images with `docker compose --profile console pull`, then use
+`./scripts/up.sh --no-build` or `.\scripts\up.ps1 -NoBuild`. These options
+require the selected images to be available locally. Startup waits for
+health checks. Check `docker compose --profile console ps` and the logs if
+startup fails. Confirm `/__waf/ready` before directing traffic to the WAF.
 
 The setup script reads these `.env` values:
 

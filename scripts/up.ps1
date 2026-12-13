@@ -1,3 +1,5 @@
+param([switch]$Prepare, [switch]$NoBuild)
+
 $ErrorActionPreference = 'Stop'
 $rootDir = Split-Path -Parent $PSScriptRoot
 Set-Location $rootDir
@@ -61,6 +63,7 @@ if ($secretKey -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'WAF_SECRET_KEY must
 if ($sessionPassword -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'NUXT_SESSION_PASSWORD must be 32-256 URL-safe characters.' }
 if ($consoleEnabled -notin @('true', 'false')) { throw 'CONSOLE_ENABLED must be true or false.' }
 if ($consoleHost -notmatch '^[A-Za-z0-9.-]+$') { throw 'CONSOLE_HOST must be a hostname without a port.' }
+if ($wafPort -notmatch '^[0-9]{1,5}$' -or [int]$wafPort -lt 1 -or [int]$wafPort -gt 65535) { throw 'WAF_PORT must be 1-65535.' }
 
 Set-Setting 'WAF_ACCESS_KEY' $accessKey
 Set-Setting 'WAF_SECRET_KEY' $secretKey
@@ -80,12 +83,19 @@ Set-Setting 'WAF_BIND' $wafBind
 Set-Setting 'WAF_PORT' $wafPort
 [System.IO.File]::WriteAllLines($envFile, $lines.ToArray(), [System.Text.UTF8Encoding]::new($false))
 
-& docker compose --env-file $envFile up --build -d waf
+& docker compose --env-file $envFile --profile console config --quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
+if ($Prepare) {
+    Write-Host 'Prepared .env and validated Compose configuration. No services changed.'
+    return
+}
+$buildOptions = @('--build')
+if ($NoBuild) { $buildOptions = @('--no-build', '--pull', 'never') }
 if ($consoleEnabled -eq 'true') {
-    & docker compose --env-file $envFile --profile console up --build -d console
+    & docker compose --env-file $envFile --profile console up @buildOptions --wait -d waf console
 } else {
+    & docker compose --env-file $envFile up @buildOptions --wait -d waf
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & docker compose --env-file $envFile --profile console rm --stop --force console
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

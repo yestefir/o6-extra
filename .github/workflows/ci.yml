@@ -146,6 +146,12 @@ jobs:
           submodules: true
       - name: Build runtime image
         run: docker build --tag waf:ci .
+      - name: Check clean installs and console toggles with both setup scripts
+        run: |
+          docker tag waf:ci ghcr.io/yestefir/o6-extra:acceptance
+          docker build --tag ghcr.io/yestefir/o6-extra-console:acceptance ../console
+          python ../../scripts/test_install.py acceptance --shell bash
+          python ../../scripts/test_install.py acceptance --shell pwsh
       - name: Validate Compose configuration
         run: docker compose --env-file tests/acceptance/.env.fixture -f tests/acceptance/compose.yaml config > /dev/null
       - name: Start and probe two WAF replicas
