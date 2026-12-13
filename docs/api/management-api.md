@@ -43,6 +43,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/rules/status`](#rules) | Loaded rule version |
 | [`GET /v1/rules/versions`](#review-and-activate-rules) | Source, active and retained digests |
 | [`POST /internal/rules/preview`](#review-and-activate-rules) | Compare rules before publication |
+| [`POST /internal/rules/simulate`](#request-rule-simulation) | Test an anonymized request against candidate exclusions |
 | [`POST /internal/rules/activate`](#review-and-activate-rules) | Publish files or restore a retained set |
 | [`GET /v1/rate-limit`](#rate-limit) | Quota state |
 | [`GET /v1/bans`](#bans) | Active bans |
@@ -178,6 +179,31 @@ failure. Global PostgreSQL retention applies. Writes are best effort and
 do not roll back the original operation. Check `write_errors` on each
 replica for missed database writes since startup. Invalid signatures and
 successful reads are outside this log.
+
+## Request rule simulation
+
+The main administrator can send a signed `POST /internal/rules/simulate` to the
+built-in engine. Use synthetic or sanitized data only.
+
+```json
+{
+  "site": "shop",
+  "method": "GET",
+  "target": "/catalog?q=books",
+  "headers": {"Accept": "application/json"},
+  "body": "",
+  "extra_exclusions": []
+}
+```
+
+The response contains the site's `mode` and the first request rule match
+(`rule`, `category`, `severity`) for `current` and `candidate`, or `null` for
+no match. Both runs use the same installed snapshot. The candidate appends
+the supplied exclusions. The endpoint accepts up to 64 KiB of JSON, 32
+headers and 16 additional exclusions. Cookie and authorization headers are
+refused. It never forwards traffic, changes policy or creates traffic events.
+The management audit records the operation. IP policies, routing, challenge,
+rate limits, response rules and streaming are outside this comparison.
 
 ## Traffic
 

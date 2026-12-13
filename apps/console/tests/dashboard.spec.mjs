@@ -101,6 +101,9 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
         digest: activated ? previous : current, source_digest: current, history: activated ? [current] : [previous],
       },
       '/internal/rules/preview': { changes: [{ site: 'shop', name: 'old-rule', change: 'added' }] },
+      '/internal/rules/simulate': {
+        current: { rule: 'catalog-rule', category: 'sample', severity: 'low' }, candidate: null, mode: 'monitor',
+      },
       '/internal/rules/activate': { version: 8, digest: previous },
       '/v1/rate-limit': { enabled: true },
       '/v1/maintenance': { enabled: false, sites: {} },
@@ -191,6 +194,14 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       { path: '^/catalog\\.v2$', methods: ['GET'], rules: ['search-rule'] },
     ])
     await page.getByRole('button', { name: 'Rule versions', exact: true }).click()
+    await page.locator('.simulator').getByLabel('Site', { exact: true }).fill('shop')
+    await page.getByLabel('Path and query').fill('/catalog')
+    await page.getByLabel('Additional exclusions').fill('[{"path":"^/catalog$","rules":["catalog-rule"]}]')
+    await page.getByRole('button', { name: 'Compare matches' }).click()
+    await expect(page.locator('.simulator output')).toContainText('catalog-rule')
+    await expect(page.locator('.simulator output')).toContainText('No request rule matched')
+    await page.getByLabel('Path and query').fill('/other')
+    await expect(page.locator('.simulator output')).toHaveCount(0)
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
     await expect(page.getByText('old-rule', { exact: true })).toBeVisible()
     expect(activated).toBeUndefined()

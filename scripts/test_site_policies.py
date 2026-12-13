@@ -56,6 +56,20 @@ def check(waf):
     assert status("other.test", "/sample") == 200
     assert status("custom.test", "/sample") == 200
     query = "/search?q=1%20UNION%20SELECT%20password%20FROM%20users"
+    endpoint = "/internal/rules/simulate"
+    sample = {"site": "private", "method": "GET", "target": query}
+    before = waf.get("/v1/events")
+    result = waf.signed("POST", endpoint, sample)
+    assert result["current"]["category"] == "sql_injection"
+    assert result["candidate"] == result["current"]
+    exclusion = {"path": "^/search$", "methods": ["GET"], "rules": [result["current"]["rule"]]}
+    result = waf.signed("POST", endpoint, {**sample, "extra_exclusions": [exclusion]})
+    assert result["current"] and result["candidate"] != result["current"]
+    assert waf.signed("POST", endpoint, {**sample, "site": "custom"})["current"] is None
+    for invalid in ({"site": "missing"}, {"target": "https://example.test/"},
+                    {"headers": {"Cookie": "sample"}}):
+        waf.signed("POST", endpoint, {**sample, **invalid}, expected=400)
+    assert waf.get("/v1/events") == before
     assert status("custom.test", query) == 200
     assert status("private.test", query) == 403
     assert status("custom.test", "/stream") == 200

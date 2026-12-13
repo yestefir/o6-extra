@@ -40,6 +40,7 @@ def check(root, viewer, admin):
         client.signed("PUT", "/internal/challenge/sites", {"site": "other", "enabled": False}, expected=403)
         client.signed("POST", "/internal/config/publish", {}, expected=403)
         client.signed("POST", "/internal/rules/activate", {}, expected=403)
+        client.signed("POST", "/internal/rules/simulate", {}, expected=403)
     update = {"site": "test", "enabled": False}
     viewer.signed("PUT", "/internal/challenge/sites", update, expected=403)
     viewer.signed("POST", "/internal/site-bans?site=test", {"ip": "192.0.2.10"}, expected=403)

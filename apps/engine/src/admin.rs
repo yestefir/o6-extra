@@ -47,6 +47,7 @@ mod controls;
 use controls::*;
 mod config;
 mod rule_changes;
+mod simulation;
 use config::*;
 
 /// Nonces of signed requests already seen, kept across settings changes.
@@ -54,6 +55,7 @@ pub type ReplayNonces = Arc<Mutex<HashMap<String, Instant>>>;
 
 #[derive(Clone)]
 struct AdminState {
+    simulations: Arc<simulation::Policies>,
     audit: Arc<audit::Log>,
     client_ips: Arc<waf::client_ip::Resolver>,
     accounts: Arc<HashMap<String, access::Account>>,
@@ -109,6 +111,7 @@ pub(crate) struct IdentityCallback {
 
 pub fn router(cfg: &Config, services: Services) -> Router {
     let state = AdminState {
+        simulations: Arc::new(simulation::Policies::new(cfg)),
         audit: services.audit,
         client_ips: Arc::new(waf::client_ip::Resolver::new(
             &cfg.trusted_proxies,
@@ -143,6 +146,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/rules/status", get(rule_status))
         .route("/v1/rules/versions", get(rule_changes::versions))
         .route("/internal/rules/preview", post(rule_changes::preview))
+        .route("/internal/rules/simulate", post(simulation::compare))
         .route("/internal/rules/activate", post(rule_changes::activate))
         .route("/v1/runtime/status", get(runtime_status))
         .route("/v1/frameworks", get(framework_status))

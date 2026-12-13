@@ -23,6 +23,7 @@ const routes: Record<string, Partial<Record<WafMethod, string>>> = {
   'client-ip/resolve': { POST: '/internal/client-ip/resolve' },
   'rules/versions': { GET: '/v1/rules/versions' },
   'rules/preview': { POST: '/internal/rules/preview' },
+  'rules/simulate': { POST: '/internal/rules/simulate' },
   'rules/activate': { POST: '/internal/rules/activate' },
 }
 
