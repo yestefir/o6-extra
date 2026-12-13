@@ -21,9 +21,10 @@ export async function wafCall(
   method: WafMethod,
   path: string,
   body = '',
+  replica?: URL,
 ): Promise<{ status: number; text: string }> {
   const config = useRuntimeConfig()
-  const base = new URL(config.wafApiUrl)
+  const base = replica ?? new URL(config.wafApiUrl)
   if (!['http:', 'https:'].includes(base.protocol)) {
     throw createError({ statusCode: 500, statusMessage: 'Invalid internal WAF API URL' })
   }

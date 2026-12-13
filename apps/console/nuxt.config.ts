@@ -4,6 +4,7 @@ export default defineNuxtConfig({
   devServer: { host: '127.0.0.1', port: 5173 },
   runtimeConfig: {
     wafApiUrl: process.env.NUXT_WAF_API_URL || 'http://127.0.0.1:9090',
+    wafReplicas: '',
     sessionPassword: process.env.NUXT_SESSION_PASSWORD || '',
   },
   app: {

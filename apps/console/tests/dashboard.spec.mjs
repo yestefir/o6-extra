@@ -85,7 +85,13 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       '/v1/frameworks': { sites: [] },
       '/v1/rules': { sql_injection: true, data_leak: false },
       '/v1/stats': { total_requests: degraded ? 43 : 42, mode: 'block' },
-      '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok' } },
+      '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok', redis: 'ok' },
+        rules: { version: 7, digest: current } },
+      '/v1/challenge': {
+        pages_issued_total: 11, verification_attempts_total: 9, verified_total: 7,
+        storage_errors_total: 0, solve_duration_count: 7, solve_duration_sum_seconds: 3.5,
+        rejected_total: { expired: 2 },
+      },
       '/v1/events': degraded ? { error: 'Events unavailable' } :
         request.url.includes('ray=1234567890abcdef') ? [events[0]] :
           request.url.includes('limit=1000') || request.url.includes('limit=101') ? events : [],
@@ -108,6 +114,11 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     response.end(JSON.stringify(routes[path] ?? {}))
   })
   const wafPort = await listen(waf)
+  const peer = createServer((request, response) => {
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ ready: true, checks: { database: 'ok' }, rules: { version: 6, digest: previous } }))
+  })
+  const peerPort = await listen(peer)
   const reservation = createServer()
   const port = await listen(reservation)
   await close(reservation)
@@ -119,6 +130,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       NITRO_HOST: '127.0.0.1',
       NITRO_PORT: String(port),
       NUXT_WAF_API_URL: `http://127.0.0.1:${wafPort}`,
+      NUXT_WAF_REPLICAS: `secondary=http://127.0.0.1:${peerPort}`,
       NUXT_SESSION_PASSWORD: randomBytes(32).toString('hex'),
     },
     stdio: 'inherit',
@@ -230,6 +242,10 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await expect(page.getByRole('cell', { name: 'af8392ababcd9876' })).toHaveCount(0)
 
     await page.getByRole('navigation').getByRole('button', { name: 'Protection', exact: true }).click()
+    await expect(page.getByText('Active rule digests differ across replicas.')).toBeVisible()
+    await expect(page.getByText('Redis · ok')).toBeVisible()
+    await expect(page.getByText('500 ms', { exact: true })).toBeVisible()
+    await expect(page.getByText('expired · 2')).toBeVisible()
     await page.getByLabel('Direct peer IP').fill('192.0.2.10')
     await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
     await page.getByRole('button', { name: 'Resolve IP' }).click()
@@ -258,6 +274,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       await expect(page.getByRole('button', { name: 'Sites', exact: true })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Rule versions' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Audit log' })).toHaveCount(0)
+      expect((await page.request.get(base + '/api/health')).status()).toBe(403)
       const addBan = page.getByRole('button', { name: 'Ban IP', exact: true })
       if (role === 'viewer') {
         await expect(addBan).toHaveCount(0)
@@ -280,5 +297,6 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       await exited
     }
     await close(waf)
+    await close(peer)
   }
 })
