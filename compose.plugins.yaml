@@ -1,0 +1,4 @@
+services:
+  waf:
+    volumes:
+      - ./plugins:/etc/waf/plugins:ro

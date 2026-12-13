@@ -24,13 +24,14 @@ The setup script reads these `.env` values:
 | `WAF_ACCESS_KEY` | generated | Management API access key |
 | `WAF_SECRET_KEY` | generated | Management API secret key |
 | `NUXT_SESSION_PASSWORD` | generated | Encrypts the console session cookie |
-| `O6_EXTRA_VERSION` | `0.1.0-alpha.13` | Image tag |
+| `O6_EXTRA_VERSION` | `local` | Image tag; set a published version when pulling images |
 
 The setup scripts build the `ghcr.io/yestefir/o6-extra` and
 `ghcr.io/yestefir/o6-extra-console` images from the checkout. For an existing
 installation, reuse its `.env` file. The scripts read the legacy
-`WEBXTRA_VERSION` setting and keep the `webxtra` Compose project when that
-setting is present, so the stack reuses its existing data volume. If you
+`WEBXTRA_VERSION` setting or detect the `webxtra_waf-state` volume and keep
+the `webxtra` Compose project, so the stack reuses its existing data volume.
+Legacy image version settings are not reused for the renamed images. If you
 manage Compose directly, set `COMPOSE_PROJECT_NAME=webxtra` in `.env` before
 upgrading an installation that used that project name.
 

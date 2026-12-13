@@ -12,10 +12,10 @@ metrics_listen: "127.0.0.1:9100"
 
 Relative paths start beside the proxy configuration file. With the repository's
 Docker Compose setup, enable these settings in the mounted proxy configuration
-and put files in `./plugins` at the repository root. Compose mounts that
-directory read-only at `/etc/waf/plugins`. For a source checkout, build and
-start the updated image with `docker compose up -d --build waf`. Use
-`docker compose restart waf` to load later file changes. The modular runtime
+and put files in `./plugins` at the repository root. Enable the optional mount
+with `docker compose -f compose.yaml -f compose.plugins.yaml up -d --build waf`.
+It mounts the directory read-only at `/etc/waf/plugins`. Use the same `-f`
+arguments with `restart waf` to load later file changes. The modular runtime
 reads these settings from the proxy module's configuration.
 
 Normal startup logs each rejected file and loads compatible plugins. Run
@@ -70,3 +70,5 @@ A callback trap retires that plugin until restart and updates
 `waf_plugin_active` and `waf_plugin_errors_total`. o6-extra applies up to 16
 counter increments per successful callback and keeps up to 256 counter series
 per plugin.
+The `waf_plugin_counter_increments_rejected_total` counter reports increments
+discarded because the series limit was reached.

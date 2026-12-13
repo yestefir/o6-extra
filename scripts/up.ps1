@@ -43,8 +43,6 @@ $consoleEnabled = (Get-Setting 'console_enabled').ToLowerInvariant()
 $consoleHost = Get-Setting 'CONSOLE_HOST'
 $legacyVersion = Get-Setting 'WEBXTRA_VERSION'
 $imageVersion = Get-Setting 'O6_EXTRA_VERSION'
-if ([string]::IsNullOrWhiteSpace($imageVersion)) { $imageVersion = $legacyVersion }
-if ([string]::IsNullOrWhiteSpace($imageVersion)) { $imageVersion = Get-Setting 'O3_VERSION' }
 $upstreamUrl = Get-Setting 'WAF_UPSTREAM_URL'
 $wafBind = Get-Setting 'WAF_BIND'
 $wafPort = Get-Setting 'WAF_PORT'
@@ -53,7 +51,7 @@ if ([string]::IsNullOrWhiteSpace($secretKey)) { $secretKey = New-HexSecret 32 }
 if ([string]::IsNullOrWhiteSpace($sessionPassword)) { $sessionPassword = New-HexSecret 32 }
 if ([string]::IsNullOrWhiteSpace($consoleEnabled)) { $consoleEnabled = 'true' }
 if ([string]::IsNullOrWhiteSpace($consoleHost)) { $consoleHost = 'console.localhost' }
-if ([string]::IsNullOrWhiteSpace($imageVersion)) { $imageVersion = '0.1.0-alpha.13' }
+if ([string]::IsNullOrWhiteSpace($imageVersion)) { $imageVersion = 'local' }
 if ([string]::IsNullOrWhiteSpace($upstreamUrl)) { $upstreamUrl = 'http://host.docker.internal:3000' }
 if ([string]::IsNullOrWhiteSpace($wafBind)) { $wafBind = '127.0.0.1' }
 if ([string]::IsNullOrWhiteSpace($wafPort)) { $wafPort = '8080' }
@@ -70,8 +68,12 @@ Set-Setting 'NUXT_SESSION_PASSWORD' $sessionPassword
 Set-Setting 'CONSOLE_HOST' $consoleHost
 Set-Setting 'console_enabled' $consoleEnabled
 Set-Setting 'O6_EXTRA_VERSION' $imageVersion
-if ($legacyVersion -and [string]::IsNullOrWhiteSpace((Get-Setting 'COMPOSE_PROJECT_NAME'))) {
-    Set-Setting 'COMPOSE_PROJECT_NAME' 'webxtra'
+if ([string]::IsNullOrWhiteSpace((Get-Setting 'COMPOSE_PROJECT_NAME'))) {
+    $legacyVolume = & docker volume ls --quiet --filter 'name=^webxtra_waf-state$'
+    if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect Docker volumes.' }
+    if ($legacyVersion -or ($legacyVolume -contains 'webxtra_waf-state')) {
+        Set-Setting 'COMPOSE_PROJECT_NAME' 'webxtra'
+    }
 }
 Set-Setting 'WAF_UPSTREAM_URL' $upstreamUrl
 Set-Setting 'WAF_BIND' $wafBind

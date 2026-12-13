@@ -45,8 +45,6 @@ console_enabled="$(read_value console_enabled | tr '[:upper:]' '[:lower:]')"
 console_host="$(read_value CONSOLE_HOST)"
 legacy_version="$(read_value WEBXTRA_VERSION)"
 image_version="$(read_value O6_EXTRA_VERSION)"
-[[ -n "$image_version" ]] || image_version="$legacy_version"
-[[ -n "$image_version" ]] || image_version="$(read_value O3_VERSION)"
 upstream_url="$(read_value WAF_UPSTREAM_URL)"
 waf_bind="$(read_value WAF_BIND)"
 waf_port="$(read_value WAF_PORT)"
@@ -56,7 +54,7 @@ waf_port="$(read_value WAF_PORT)"
 [[ -n "$session_password" ]] || session_password="$(random_hex 32)"
 [[ -n "$console_enabled" ]] || console_enabled=true
 [[ -n "$console_host" ]] || console_host=console.localhost
-[[ -n "$image_version" ]] || image_version=0.1.0-alpha.13
+[[ -n "$image_version" ]] || image_version=local
 [[ -n "$upstream_url" ]] || upstream_url=http://host.docker.internal:3000
 [[ -n "$waf_bind" ]] || waf_bind=127.0.0.1
 [[ -n "$waf_port" ]] || waf_port=8080
@@ -73,8 +71,11 @@ write_value NUXT_SESSION_PASSWORD "$session_password"
 write_value CONSOLE_HOST "$console_host"
 write_value console_enabled "$console_enabled"
 write_value O6_EXTRA_VERSION "$image_version"
-if [[ -n "$legacy_version" && -z "$(read_value COMPOSE_PROJECT_NAME)" ]]; then
-  write_value COMPOSE_PROJECT_NAME webxtra
+if [[ -z "$(read_value COMPOSE_PROJECT_NAME)" ]]; then
+  legacy_volumes="$(docker volume ls --quiet --filter 'name=^webxtra_waf-state$')"
+  if [[ -n "$legacy_version" ]] || [[ "$legacy_volumes" == webxtra_waf-state ]]; then
+    write_value COMPOSE_PROJECT_NAME webxtra
+  fi
 fi
 write_value WAF_UPSTREAM_URL "$upstream_url"
 write_value WAF_BIND "$waf_bind"

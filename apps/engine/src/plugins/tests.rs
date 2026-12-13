@@ -60,4 +60,35 @@ fn counter_names_and_series_are_bounded_and_site_labels_are_escaped() {
         256,
     );
     assert!(output.contains(r#"site="site\"with\\new\nline",counter="error_0"} 2"#));
+    assert!(
+        output.contains("waf_plugin_counter_increments_rejected_total{plugin=\"status-counter\"} 44")
+    );
+}
+
+#[tokio::test]
+async fn example_component_processes_response_events() {
+    let Some(component) = std::env::var_os("WAF_TEST_PLUGIN_COMPONENT") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    fs::copy(component, dir.path().join("status-counter.wasm")).unwrap();
+    let plugins = load(Some(dir.path()), true).unwrap();
+    assert_eq!(plugins.len(), 1);
+    let (publisher, worker) = start(plugins);
+    let publisher = publisher.unwrap();
+    publisher.response_ready("example", "GET", 200, Duration::ZERO);
+    publisher.response_ready("example", "GET", 503, Duration::ZERO);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let mut output = String::new();
+            publisher.render_metrics(&mut output);
+            if output.contains("waf_plugin_counter_total{plugin=\"status-counter\",site=\"example\",counter=\"server_errors\"} 1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    worker.unwrap().stop().await.unwrap();
 }

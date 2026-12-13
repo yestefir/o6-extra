@@ -12,6 +12,7 @@ const MAX_COUNTER_SERIES: usize = 256;
 pub(super) struct PluginMetrics {
     pub id: String,
     pub errors: AtomicU64,
+    rejected_series: AtomicU64,
     counters: Mutex<BTreeMap<(String, String), u64>>,
 }
 
@@ -20,6 +21,7 @@ impl PluginMetrics {
         Self {
             id: id.into(),
             errors: AtomicU64::new(0),
+            rejected_series: AtomicU64::new(0),
             counters: Mutex::default(),
         }
     }
@@ -32,6 +34,8 @@ impl PluginMetrics {
                 *count = count.saturating_add(1);
             } else if series.len() < MAX_COUNTER_SERIES {
                 series.insert(key, 1);
+            } else {
+                self.rejected_series.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -56,6 +60,7 @@ impl Metrics {
             "# TYPE waf_plugin_events_dropped_total counter\n\
              # TYPE waf_plugin_active gauge\n\
              # TYPE waf_plugin_errors_total counter\n\
+             # TYPE waf_plugin_counter_increments_rejected_total counter\n\
              # TYPE waf_plugin_counter_total counter\n",
         );
         let _ = writeln!(
@@ -74,6 +79,11 @@ impl Metrics {
             let _ = writeln!(
                 output,
                 "waf_plugin_errors_total{{plugin=\"{id}\"}} {errors}"
+            );
+            let _ = writeln!(
+                output,
+                "waf_plugin_counter_increments_rejected_total{{plugin=\"{id}\"}} {}",
+                plugin.rejected_series.load(Ordering::Relaxed)
             );
             let counters = plugin
                 .counters

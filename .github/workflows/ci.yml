@@ -43,9 +43,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+          targets: wasm32-wasip2
       - run: cargo fmt --all -- --check
       - run: cargo check --locked --bins
+      - name: Build example Wasm component
+        run: cargo build --locked --manifest-path examples/status-counter/Cargo.toml --release --target wasm32-wasip2 --target-dir target/plugin-examples
       - name: Run tests
+        env:
+          WAF_TEST_PLUGIN_COMPONENT: target/plugin-examples/wasm32-wasip2/release/status_counter.wasm
         run: cargo test --locked
       - name: Run Redis tests
         env:
