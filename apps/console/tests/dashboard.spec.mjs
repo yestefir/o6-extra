@@ -86,7 +86,9 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       '/v1/rules': { sql_injection: true, data_leak: false },
       '/v1/stats': { total_requests: degraded ? 43 : 42, mode: 'block' },
       '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok' } },
-      '/v1/events': degraded ? { error: 'Events unavailable' } : request.url.endsWith('limit=1000') ? events : [],
+      '/v1/events': degraded ? { error: 'Events unavailable' } :
+        request.url.includes('ray=1234567890abcdef') ? [events[0]] :
+          request.url.includes('limit=1000') || request.url.includes('limit=101') ? events : [],
       '/v1/rules/status': { status: 'loaded' },
       '/v1/rules/versions': {
         version: activated ? 8 : 7, persistent: true,
@@ -153,6 +155,12 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await expect(page.locator('.traffic-window .summary')).toContainText('p99 ≤ 100 ms')
     await page.getByRole('combobox', { name: 'Time window' }).selectOption('5')
     await expect(page.locator('.traffic-window .slot')).toHaveCount(5)
+    await expect(page.locator('.explorer tbody tr')).toHaveCount(4)
+    await page.getByLabel('Ray ID', { exact: true }).fill('1234567890abcdef')
+    await page.getByRole('button', { name: 'Find events' }).click()
+    await expect(page.locator('.explorer tbody tr')).toHaveCount(1)
+    await expect(page.locator('.explorer tbody')).toContainText('1234567890abcdef')
+    expect(await (await page.request.get(base + '/api/events?ray=1234567890abcdef')).text()).not.toContain('private')
 
     await page.getByRole('button', { name: 'False positives' }).click()
     const matches = await page.request.get(base + '/api/matches')

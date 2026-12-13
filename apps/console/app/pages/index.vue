@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Activity, ArrowUpRight, Blocks, CircleHelp,
   Clock3, Eye, EyeOff, Fingerprint, Gauge, History, KeyRound, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, Moon, RefreshCw, Search, Server, Settings2, Sun,
+  LockKeyhole, LogOut, Menu, Moon, RefreshCw, Server, Settings2, Sun,
   ShieldAlert, ShieldCheck, SlidersHorizontal, X,
 } from '@lucide/vue'
 import type { Overview } from '../../server/utils/waf'
@@ -209,7 +209,10 @@ onBeforeUnmount(() => {
             <section class="panel health-panel"><div class="panel-heading"><h2>{{ t('serviceHealth') }}</h2></div><div class="health-score"><div class="health-ring" :class="{ degraded: !readiness }"><div><b>{{ readiness ? 'OK' : '—' }}</b></div></div><div class="health-copy"><b>{{ readiness ? t('healthy') : t('reviewNeeded') }}</b></div></div><div class="health-divider"></div><div class="health-row"><span class="health-icon"><Server :size="15" /></span><span>{{ t('wafEngine') }}</span><b :class="readiness ? 'health-ok' : 'health-bad'">{{ readiness ? t('active') : t('degraded') }}</b></div><div class="health-row"><span class="health-icon"><Blocks :size="15" /></span><span>{{ t('ruleEngine') }}</span><b class="health-neutral">{{ textValue(data?.rules?.status, data?.rules ? t('connected') : '—') }}</b></div><div class="health-row"><span class="health-icon"><Gauge :size="15" /></span><span>{{ t('rateLimiter') }}</span><b class="health-neutral">{{ rateLimitLabel }}</b></div><button class="health-detail" @click="view = 'protection'">{{ t('protectionDetails') }} <ArrowUpRight :size="14" /></button></section></div>
           <div class="bottom-grid"><TrafficPanel :updated="lastUpdated" compact /><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('connection') }}</h2></div></div><div class="monitor-summary"><span class="status-indicator" :class="readiness ? '' : 'offline'"></span><div><b>{{ lastUpdated?.toLocaleString(formatLocale) ?? '—' }}</b><small>{{ t('refreshInterval') }}</small></div></div><div class="monitor-summary"><Server :size="16"/><div><b>{{ t('privateApi') }}</b></div></div><div class="monitor-summary"><Gauge :size="16"/><div><b>{{ modeLabel }}</b></div></div></section></div>
         </template>
-        <template v-else-if="view === 'traffic'"><TrafficPanel :updated="lastUpdated" /><section class="panel full-panel"><div class="panel-heading"><h2>{{ t('securityEvents') }}</h2><button class="secondary-button" @click="refresh"><RefreshCw :size="15" /> {{ t('refresh') }}</button></div><div v-if="data?.events?.length" class="event-list event-list-large"><div v-for="(event, index) in data.events" :key="String(eventField(event, 'id') ?? index)" class="event-row"><span class="event-icon medium"><ShieldAlert :size="16" /></span><div class="event-main"><b>{{ textValue(eventField(event, 'category'), t('wafEvent')) }}</b><span>{{ textValue(eventField(event, 'ip'), t('unknownIp')) }} <i>·</i> {{ textValue(eventField(event, 'site'), t('unknownSite')) }}</span></div><span class="event-severity medium">{{ textValue(eventField(event, 'severity'), 'INFO') }}</span><span class="event-time">{{ textValue(eventField(event, 'created_at') ?? eventField(event, 'time'), '—') }}</span></div></div><div v-else class="empty-state"><div><Search :size="21" /></div><b>{{ t(data?.events === null ? 'eventsUnavailable' : 'noEventRecords') }}</b></div></section></template>
+        <template v-else-if="view === 'traffic'">
+          <TrafficPanel :updated="lastUpdated" />
+          <EventExplorer :updated="lastUpdated" :site="scope?.site" />
+        </template>
         <MatchReview v-else-if="view === 'reviews'" :updated="lastUpdated" />
         <ManagementAudit v-else-if="view === 'auditLog'" :updated="lastUpdated" />
         <RuleVersions v-else-if="view === 'ruleVersions'" :updated="lastUpdated" />
