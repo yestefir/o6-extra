@@ -37,6 +37,7 @@ sites:
 | Allowed methods and paths | `sites[].allowed_methods`, `allowed_paths` |
 | Inspection paths and trusted domains | `sites[].paths` |
 | Rule category switches | `sites[].rules` |
+| IP allow and block lists, empty User-Agent checks | `sites[].ip_filter` |
 | Extra rules and disabled base rules | `sites[].rules_overlay_dir` |
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |
@@ -47,8 +48,14 @@ sites:
 Events, challenge state, rate limit buckets and adaptive difficulty are kept per
 site. A site inherits the global exclusions and rate limit profiles when its
 corresponding list is omitted. An explicit list replaces the inherited list.
-`[]` clears inherited exclusions or custom profiles. IP lists and reputation
-bans apply to all sites.
+`[]` clears inherited exclusions or custom profiles.
+
+In the single-process proxy, `sites[].ip_filter` inherits `allow`, `block`
+and `block_empty_user_agent` independently. An explicit list replaces the
+global list, including `[]` to clear it. The allow list takes priority.
+For example, `ip_filter: {block: [192.0.2.0/24], allow: []}` blocks that
+network even if the global allow list includes it. Trusted proxies and
+Cloudflare address ranges still apply to the whole listener.
 
 In the single-process proxy, `sites[].rules` overrides individual category
 switches. For example, `rules: {path_shield: true}` enables the shield on

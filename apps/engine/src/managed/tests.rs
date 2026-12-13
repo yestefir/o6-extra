@@ -31,6 +31,11 @@ upstream: "http://127.0.0.1:3000"
 mode: monitor
 allowed_methods: [GET, POST]
 allowed_paths: ['^/api/', '^/status$']
+ip_filter:
+  allow: ['::ffff:192.0.2.1']
+  block: []
+  block_empty_user_agent: false
+rules: {data_leak: false}
 paths:
   shielded: ['^/api/private']
   no_inspect: []
@@ -57,6 +62,13 @@ exclusions:
     );
     assert!(loaded.allowed_paths.permits("/api/x"));
     assert!(!loaded.allowed_paths.permits("/other"));
+    let filter = loaded.ip_filter.as_ref().unwrap();
+    assert_eq!(
+        filter.allow.as_ref().unwrap()[0].to_string(),
+        "192.0.2.1/32"
+    );
+    assert_eq!(filter.block.as_deref(), Some([].as_slice()));
+    assert_eq!(filter.block_empty_user_agent, Some(false));
     let global: crate::path_policy::InspectionPaths =
         serde_yaml::from_str("no_inspect: ['^/public/']\nxml_body: ['^/xml/']").unwrap();
     let local = global.for_site(loaded.paths.as_ref());

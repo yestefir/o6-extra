@@ -23,7 +23,9 @@ class Origin(BaseHTTPRequestHandler):
 
 def check(waf):
     def status(host, path, **headers):
-        return exchange(waf.proxy, "GET", path, {"Host": host, "User-Agent": "site-test", **headers})[0]
+        return exchange(waf.proxy, "GET", path, {
+            "Host": host, "User-Agent": "site-test", "X-Forwarded-For": "198.51.100.11", **headers,
+        })[0]
 
     published = waf.get("/v1/config")["published"]
     base = published["sites"][0]
@@ -31,12 +33,25 @@ def check(waf):
                "paths": {"no_inspect": [], "shielded": ["^/private$"]}}
     custom = {**base, "name": "custom", "hosts": ["custom.test"], "paths": {"no_inspect": []},
               "rules": {"sql_injection": False, "data_leak": False}}
-    sites = [base, private, custom]
+    restricted = {**base, "name": "restricted", "hosts": ["restricted.test"],
+                  "ip_filter": {"block": ["::ffff:198.51.100.11"]}}
+    partner = {**base, "name": "partner", "hosts": ["partner.test"],
+               "ip_filter": {"allow": ["198.51.100.11"], "block": ["198.51.100.0/24"]}}
+    custom["ip_filter"] = {"block": [], "block_empty_user_agent": False}
+    sites = [base, private, custom, restricted, partner]
     draft = waf.signed("PUT", "/internal/config/draft", {"sites": sites})
     assert draft["draft"]["sites"][1]["paths"] == private["paths"]
     assert status("private.test", "/sample") == 200
+    assert status("restricted.test", "/") == 200
     result = waf.signed("POST", "/internal/config/publish", {"base_revision": published["revision"]})
     first = result["published"]["revision"]
+    assert status("restricted.test", "/") == 403
+    assert status("partner.test", "/") == 200
+    assert status("private.test", "/", **{"User-Agent": ""}) == 403
+    assert status("custom.test", "/", **{"User-Agent": ""}) == 200
+    forwarded = {"X-Forwarded-For": "192.0.2.8"}
+    assert status("other.test", "/", **forwarded) == 403
+    assert status("custom.test", "/", **forwarded) == 200
     assert status("private.test", "/sample") == 500
     assert status("other.test", "/sample") == 200
     assert status("custom.test", "/sample") == 200
@@ -54,12 +69,18 @@ def check(waf):
     assert status("private.test", "/shared", **cross_site) == 200
     private["paths"] = {}
     custom["rules"] = {}
+    del restricted["ip_filter"]
+    del custom["ip_filter"]
     waf.signed("PUT", "/internal/config/draft", {"sites": sites})
     waf.signed("POST", "/internal/config/publish", {"base_revision": first})
+    assert status("restricted.test", "/") == 200
+    assert status("custom.test", "/", **forwarded) == 403
     assert status("private.test", "/sample") == 200
     assert status("private.test", "/shared", **cross_site) == 403
     assert status("custom.test", query) == 403
     waf.signed("POST", "/internal/config/rollback", {"revision": first})
+    assert status("restricted.test", "/") == 403
+    assert status("custom.test", "/", **forwarded) == 200
     assert status("custom.test", query) == 200
     assert status("private.test", "/sample") == 500
     assert status("other.test", "/sample") == 200
@@ -70,6 +91,8 @@ if __name__ == "__main__":
         threading.Thread(target=origin.serve_forever, daemon=True).start()
         try:
             with running_waf(*sys.argv[1:], origin, mode="block",
+                             trusted_proxies=["127.0.0.1"],
+                             ip_filter={"block": ["192.0.2.0/24"], "block_empty_user_agent": True},
                              paths={"no_inspect": ["^/sample$"], "shielded": ["^/shared$"]}) as waf:
                 check(waf)
         finally:

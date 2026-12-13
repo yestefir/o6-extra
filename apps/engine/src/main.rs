@@ -137,6 +137,9 @@ async fn serve(
     if modular.is_some() && cfg.sites.iter().any(|site| !site.rules.is_empty()) {
         return Err("per-site category switches require the built-in rule engine".into());
     }
+    if modular.is_some() && cfg.sites.iter().any(|site| site.ip_filter.is_some()) {
+        return Err("per-site IP filters require the built-in IP filter".into());
+    }
     let metrics_listen = modular
         .as_ref()
         .and_then(|runtime| runtime.metrics_listen.as_deref())

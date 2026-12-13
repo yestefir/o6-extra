@@ -285,6 +285,10 @@ separately under `rate_limit.redis`.
 | `ip_filter.block` | `[]` | Blocked addresses and ranges |
 | `ip_filter.block_empty_user_agent` | `false` | |
 
+The built-in IP filter accepts the same keys under
+[`sites[].ip_filter`](multi-site.md#what-can-differ-per-site). Omitted fields
+inherit the global value. An empty list removes that list for the site.
+
 ## Reputation
 
 Requires `postgres.url`.

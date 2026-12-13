@@ -290,6 +290,32 @@ pub struct IpFilter {
     pub block_empty_user_agent: bool,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SiteIpFilter {
+    #[serde(
+        deserialize_with = "optional_networks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub allow: Option<Vec<IpNet>>,
+    #[serde(
+        deserialize_with = "optional_networks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub block: Option<Vec<IpNet>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block_empty_user_agent: Option<bool>,
+}
+
+fn optional_networks<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<IpNet>>, D::Error> {
+    Option::<Vec<String>>::deserialize(d)?
+        .map(|values| waf::client_ip::parse_networks(&values))
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 #[derive(Clone, Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
@@ -301,6 +327,8 @@ pub struct Site {
     pub rules_overlay_dir: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<crate::path_policy::SitePaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_filter: Option<SiteIpFilter>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
