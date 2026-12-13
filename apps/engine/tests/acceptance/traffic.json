@@ -1,0 +1,12 @@
+{
+  "limits": {"max_false_positive_rate": 0, "max_error_rate": 0, "max_p95_ms": 2000},
+  "samples": [
+    {"id": "search", "expected": "allow", "critical": true, "path": "/search?q=choose+your+plan"},
+    {"id": "comments", "expected": "allow", "path": "/api/comments", "method": "POST",
+     "headers": {"Content-Type": "application/json"}, "body": "{\"text\":\"I compared union plans.\"}"},
+    {"id": "origin-404", "expected": "allow", "path": "/missing", "response": {"status": 404}},
+    {"id": "query-control", "expected": "match", "path": "/search?q=1%20UNION%20SELECT%20password%20FROM%20users"},
+    {"id": "response-control", "expected": "match", "path": "/leak",
+     "response": {"body": "AWS_SECRET_ACCESS_KEY=example-secret-value"}}
+  ]
+}

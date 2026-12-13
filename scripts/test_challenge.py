@@ -1,18 +1,12 @@
 """Exercise browser and data requests through a local WAF and a stub origin."""
 import hashlib
 import json
-import os
-from pathlib import Path
 import re
-import secrets
-import socket
-import subprocess
 import sys
-import tempfile
 import threading
-import time
-from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from local_waf import exchange, running_waf
 
 
 ROUTES = {
@@ -38,29 +32,10 @@ class Origin(BaseHTTPRequestHandler):
         pass
 
 
-def check(port, origin, process):
+def check(port, origin):
     def request(path, headers, data=None):
-        client = HTTPConnection("127.0.0.1", port, timeout=10)
-        try:
-            client.request("GET" if data is None else "POST", path, data,
-                           {"User-Agent": "challenge-integration-test", **headers})
-            response = client.getresponse()
-            return response.status, response.headers, response.read()
-        finally:
-            client.close()
-
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(f"WAF exited with {process.returncode}")
-        try:
-            if request("/__waf/ready", {})[0] == 200:
-                break
-        except ConnectionError:
-            pass
-        time.sleep(0.1)
-    else:
-        raise TimeoutError("WAF readiness")
+        return exchange(port, "GET" if data is None else "POST", path,
+                        {"User-Agent": "challenge-integration-test", **headers}, data)
 
     cases = {
         "/workspace?_rsc=sample": {"RSC": "1", "Accept": "text/x-component"},
@@ -100,27 +75,15 @@ def check(port, origin, process):
 
 
 def main(binary, rules):
-    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin:
         origin.seen = []
         threading.Thread(target=origin.serve_forever, daemon=True).start()
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        config = Path(tmp) / "waf.yml"
-        config.write_text(json.dumps({
-            "mode": "block",
-            "sites": [{"name": "test", "listen": f"127.0.0.1:{port}",
-                       "upstream": f"http://127.0.0.1:{origin.server_port}"}],
-            "rules_dir": str(Path(rules).resolve()),
-            "challenge": {"enabled": True, "difficulty": 4, "allow_local_replay_storage": True},
-        }))
-        env = {**os.environ, "WAF_CHALLENGE_SECRET": secrets.token_hex(32)}
-        with subprocess.Popen([Path(binary).resolve(), config], cwd=tmp, env=env) as process:
-            try:
-                check(port, origin, process)
-            finally:
-                process.terminate()
-                origin.shutdown()
+        challenge = {"enabled": True, "difficulty": 4, "allow_local_replay_storage": True}
+        try:
+            with running_waf(binary, rules, origin, mode="block", challenge=challenge) as waf:
+                check(waf.proxy, origin)
+        finally:
+            origin.shutdown()
     print("Challenge navigation, data requests, clearance and rule enforcement passed")
 
 

@@ -57,6 +57,15 @@ jobs:
           cargo build --locked --bin waf
           target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
           python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
+      - name: Check monitor decisions on labelled request and response samples
+        run: |
+          python ../../scripts/replay_traffic.py target/debug/waf target/acceptance-rules tests/acceptance/traffic.json | tee target/traffic-report.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('apps/engine/target/traffic-report.json') != ''
+        with:
+          name: synthetic-traffic-report
+          path: apps/engine/target/traffic-report.json
       - name: Run Redis tests
         env:
           WAF_TEST_REDIS_URL: redis://127.0.0.1:6379/

@@ -22,6 +22,40 @@ Agree and record with the service owner before starting a canary:
 The site owner sets thresholds before measuring. They are not changed afterwards
 to make results look successful.
 
+## Compare decisions offline
+
+From `apps/engine`, run the labelled synthetic profile used in CI:
+
+```sh
+cargo build --locked --bin waf
+target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
+python ../../scripts/replay_traffic.py target/debug/waf target/acceptance-rules tests/acceptance/traffic.json
+```
+
+For a site review, copy the profile outside the checkout. Replace the synthetic
+limits before measuring. Use anonymized UTF-8 requests and responses, an
+opaque unique `id`, and reviewed labels. Mark legitimate requests as `allow`
+and positive controls as `match`. Set `critical: true` on legitimate flows
+that must never match. Omit credentials, cookies, personal data and secrets.
+The optional `response` holds the origin's `status`, MIME `type` and text
+`body`. Supported request headers are Accept, Content-Type, RSC,
+Sec-Fetch-Mode and Sec-Fetch-Dest.
+
+Pass `--baseline-rules PATH` to compare a previous rules directory or
+`--exclusions FILE` to simulate a JSON array of candidate exclusions. Both
+options run the baseline without exclusions and list changed matches by id.
+Only the candidate determines the exit code. A missed control, a critical
+false positive or a breached limit fails the run. Rates are fractions from
+0 to 1. Each legitimate request counts once even if multiple rules match.
+An error means the proxy blocked the request, failed to reach the stub once,
+or changed the expected status or body. An expected origin 404 is valid.
+
+The runner starts a local WAF in monitor mode with rate limiting disabled
+and a loopback stub origin. It measures serial latency through the last byte
+and queries the signed event API between samples. It emits ids, rules and
+measurements without request or response bodies. Use staging for the complete
+site configuration, concurrency, peak throughput and live acceptance.
+
 ## Stages
 
 1. **Staging:** reproduce TLS termination, proxy chain, rules, Redis and
