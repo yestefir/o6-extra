@@ -113,6 +113,11 @@ def check(port, origin):
     status, fields, _ = request("/search?q=1%20UNION%20SELECT%20password%20FROM%20users",
                                 {"Cookie": cookie, "Accept": "application/json"})
     assert status == 403 and not fields["X-WAF-Challenge"] and origin.seen == list(ROUTES)
+    # Denials affect subsequent risk decisions for this client address.
+    for path, headers in [("/", navigation), ("/_payload.json", cases["/_payload.json"])]:
+        status, fields, body = request(path, {**headers, "Cookie": cookie, "User-Agent": "Playwright"})
+        assert status == 403 and json.loads(body)["reason"] == "automation"
+        assert not fields["Set-Cookie"] and origin.seen == list(ROUTES)
 
 
 def main(binary, rules):

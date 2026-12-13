@@ -102,6 +102,12 @@ navigation to a protected page on the same origin, then retry the read after
 verification. Do not automatically replay writes. A legacy client requesting
 HTML without fetch metadata can still receive the page.
 
+The browser tests in `apps/console/tests/challenge.spec.mjs` exercise the
+shipped page in Chromium with a local verification stub. They check proof
+generation, a failed attempt, manual retry, cookie delivery and navigation
+back to the original query string. `scripts/test_challenge.py` separately
+tests proxy enforcement, including automation rejection with a cookie.
+
 > Because only `GET` requests (and shielded paths) are challenged, the challenge
 > does not protect other methods. Use [rate limits](rate-limiting.md) and
 > shielded paths for those.
