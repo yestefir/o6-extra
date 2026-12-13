@@ -95,7 +95,7 @@ impl RuleSnapshot {
 pub struct RuleBank {
     core: Option<PathBuf>,
     overlays: BTreeMap<String, PathBuf>,
-    sites: Vec<String>,
+    sites: BTreeMap<String, HashMap<String, bool>>,
     allow_empty: bool,
     categories: HashMap<String, bool>,
     source_digest: RwLock<String>,
@@ -148,11 +148,11 @@ impl RuleBank {
         let sites = cfg
             .sites
             .iter()
-            .map(|site| site.name.clone())
-            .collect::<Vec<_>>();
+            .map(|site| (site.name.clone(), site.categories(&cfg.rules)))
+            .collect::<BTreeMap<_, _>>();
         if !cfg.allow_empty_rules {
-            for site in &sites {
-                if snapshot.enabled_rule_count(site, &cfg.rules) == 0 {
+            for (site, categories) in &sites {
+                if snapshot.enabled_rule_count(site, categories) == 0 {
                     return Err(format!(
                         "site {site} has no enabled request or response rules; set allow_empty_rules: true to run without them"
                     )
@@ -185,11 +185,11 @@ impl RuleBank {
         let site_rules = self
             .sites
             .iter()
-            .map(|site| {
+            .map(|(site, categories)| {
                 let rules = snapshot.for_site(site);
                 let (request_rules, response_rules) = rules.counts();
                 let (enabled_request_rules, enabled_response_rules) =
-                    rules.enabled_inspection_counts(&self.categories);
+                    rules.enabled_inspection_counts(categories);
                 (
                     site.clone(),
                     SiteRuleStatus {
@@ -258,8 +258,8 @@ impl RuleBank {
 
     fn validate_candidate(&self, candidate: &RuleSnapshot) -> Result<(), RuleError> {
         if !self.allow_empty {
-            for site in &self.sites {
-                if candidate.enabled_rule_count(site, &self.categories) == 0 {
+            for (site, categories) in &self.sites {
+                if candidate.enabled_rule_count(site, categories) == 0 {
                     return Err(format!(
                         "rule reload would remove all enabled request and response rules for site {site}"
                     )

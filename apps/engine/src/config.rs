@@ -301,6 +301,8 @@ pub struct Site {
     pub rules_overlay_dir: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<crate::path_policy::SitePaths>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exclusions: Option<Vec<Exclusion>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -334,6 +336,14 @@ pub struct Site {
     #[serde(default)]
     pub challenge: bool,
     pub identity: Option<bool>,
+}
+
+impl Site {
+    pub fn categories(&self, defaults: &HashMap<String, bool>) -> HashMap<String, bool> {
+        let mut categories = defaults.clone();
+        categories.extend(self.rules.clone());
+        categories
+    }
 }
 
 fn default_allowed_methods() -> Vec<String> {

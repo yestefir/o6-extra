@@ -104,7 +104,7 @@ async fn stages(
     let rules = snapshot.for_site(&site.site.name);
     let method = request.method().clone();
     let scope = Scope::new(
-        &state.categories,
+        &site.categories,
         &site.exclusions,
         &method,
         target_uri.path(),

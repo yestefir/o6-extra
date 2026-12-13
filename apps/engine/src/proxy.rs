@@ -62,6 +62,7 @@ use replies::*;
 
 struct SiteRuntime {
     site: Site,
+    categories: HashMap<String, bool>,
     paths: InspectionPaths,
     trusted_domains: Vec<String>,
     exclusions: Arc<[Exclusion]>,
@@ -86,7 +87,6 @@ pub struct AppState {
     limiter: Arc<RateLimiter>,
     rules: Arc<RuleBank>,
     mode: Mode,
-    categories: HashMap<String, bool>,
     tunnels: TaskTracker,
     events: Arc<Store>,
     reputation: Option<Arc<reputation::Store>>,

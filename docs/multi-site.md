@@ -36,6 +36,7 @@ sites:
 | `block` or `monitor` mode | `sites[].mode` |
 | Allowed methods and paths | `sites[].allowed_methods`, `allowed_paths` |
 | Inspection paths and trusted domains | `sites[].paths` |
+| Rule category switches | `sites[].rules` |
 | Extra rules and disabled base rules | `sites[].rules_overlay_dir` |
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |
@@ -46,8 +47,14 @@ sites:
 Events, challenge state, rate limit buckets and adaptive difficulty are kept per
 site. A site inherits the global exclusions and rate limit profiles when its
 corresponding list is omitted. An explicit list replaces the inherited list.
-`[]` clears inherited exclusions or custom profiles. Rule category switches,
-IP lists and reputation bans apply to all sites.
+`[]` clears inherited exclusions or custom profiles. IP lists and reputation
+bans apply to all sites.
+
+In the single-process proxy, `sites[].rules` overrides individual category
+switches. For example, `rules: {path_shield: true}` enables the shield on
+one site even if it is globally disabled. Other categories keep their global
+setting. Use `{}` to remove all category overrides. Check the enabled counts
+under `site_rules` in `GET /v1/rules/status` after publishing.
 
 ## Site inspection paths
 

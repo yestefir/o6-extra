@@ -134,6 +134,9 @@ async fn serve(
     check: bool,
     modular: Option<modular_proxy::Serving>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if modular.is_some() && cfg.sites.iter().any(|site| !site.rules.is_empty()) {
+        return Err("per-site category switches require the built-in rule engine".into());
+    }
     let metrics_listen = modular
         .as_ref()
         .and_then(|runtime| runtime.metrics_listen.as_deref())

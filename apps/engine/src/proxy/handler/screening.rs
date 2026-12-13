@@ -289,6 +289,7 @@ impl<'a> Exchange<'a> {
                 }
                 if let Some(response) = state
                     .check_crawler(
+                        scope,
                         mode,
                         &ua,
                         client_ip,
@@ -340,7 +341,7 @@ impl<'a> Exchange<'a> {
             }
             let original_scope = (&target_uri != request.uri()).then(|| {
                 Scope::new(
-                    &state.categories,
+                    &site.categories,
                     &site.exclusions,
                     &method,
                     request.uri().path(),

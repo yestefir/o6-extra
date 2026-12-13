@@ -79,7 +79,7 @@ impl<'a> Exchange<'a> {
         } else if !has_detection || mode == Mode::Monitor {
             Some(websocket::Inspector::new(
                 rules.clone(),
-                state.categories.clone(),
+                site.categories.clone(),
                 site.exclusions.to_vec(),
                 method.clone(),
                 target_uri.path().to_owned(),

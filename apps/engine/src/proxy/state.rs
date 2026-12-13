@@ -17,6 +17,7 @@ impl AppState {
         let sites = sites
             .into_iter()
             .map(|site| SiteRuntime {
+                categories: site.categories(&cfg.rules),
                 paths: cfg.paths.for_site(site.paths.as_ref()),
                 trusted_domains: site
                     .paths
@@ -56,7 +57,6 @@ impl AppState {
             limiter,
             rules,
             mode: cfg.mode,
-            categories: cfg.rules.clone(),
             tunnels,
             events,
             reputation: None,
