@@ -138,6 +138,18 @@ database version.
 
 ## Checking the active rules
 
+In the console, open **Rule versions**. Choose **Compare** next to the files
+on disk or a saved version. Review changes to the base rules and each site
+overlay. **Publish** activates the local files and **Restore** activates a
+saved version. Both leave the files on disk untouched. The confirmation
+reports the version observed on the responding replica. Check every other
+replica before expanding traffic.
+
+Set `rule_reload_interval_seconds: 0` on all replicas if you want to review
+files before they become active. Otherwise the file watcher can publish
+independently. See [review and activate rules](api/management-api.md#review-and-activate-rules)
+for the signed API and conflict handling.
+
 - `GET /v1/rules` lists category switches.
 - `GET /v1/rules/status` reports versions, digests, reload counters and per-site
   rule counts.

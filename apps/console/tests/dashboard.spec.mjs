@@ -20,6 +20,9 @@ function close(server) {
 
 test('loads the dashboard on login and keeps available data during a WAF outage', async ({ page }) => {
   let degraded = false
+  const current = 'a'.repeat(64)
+  const previous = 'b'.repeat(64)
+  let activated
   const sample = {
     site: 'shop', rule: 'search-rule', method: 'GET', time: '2026-01-10T12:00:00Z',
     ip: '192.0.2.10', path: '/catalog.v2?q=private', action: 'monitored', status: 200,
@@ -31,14 +34,25 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     { ...sample, id: 2, ip: '192.0.2.11' },
     { ...sample, id: 1, site: 'blog' },
   ]
-  const waf = createServer((request, response) => {
+  const waf = createServer(async (request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname
+    if (path === '/internal/rules/activate') {
+      let body = ''
+      for await (const chunk of request) body += chunk
+      activated = JSON.parse(body)
+    }
     const routes = {
       '/v1/auth/verify': {},
       '/v1/stats': { total_requests: degraded ? 43 : 42, mode: 'block' },
       '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok' } },
       '/v1/events': degraded ? { error: 'Events unavailable' } : request.url.endsWith('limit=1000') ? events : [],
       '/v1/rules/status': { status: 'loaded' },
+      '/v1/rules/versions': {
+        version: activated ? 8 : 7, persistent: true,
+        digest: activated ? previous : current, source_digest: current, history: activated ? [current] : [previous],
+      },
+      '/internal/rules/preview': { changes: [{ site: 'shop', name: 'old-rule', change: 'added' }] },
+      '/internal/rules/activate': { version: 8, digest: previous },
       '/v1/rate-limit': { enabled: true },
       '/v1/maintenance': { enabled: false, sites: {} },
       '/v1/challenge/sites': { sites: {} },
@@ -106,6 +120,14 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([
       { path: '^/catalog\\.v2$', methods: ['GET'], rules: ['search-rule'] },
     ])
+    await page.getByRole('button', { name: 'Rule versions', exact: true }).click()
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(page.getByText('old-rule', { exact: true })).toBeVisible()
+    expect(activated).toBeUndefined()
+    await page.getByRole('button', { name: 'Restore', exact: true }).click()
+    await expect(page.getByText('Version 8 is active on this replica.')).toBeVisible()
+    expect(activated).toEqual({ digest: previous, source: false, base_digest: current, base_version: 7 })
+
     await page.getByRole('button', { name: 'Protection', exact: true }).click()
     await page.getByLabel('Direct peer IP').fill('192.0.2.10')
     await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
