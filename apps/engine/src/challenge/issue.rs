@@ -280,6 +280,7 @@ impl Challenge {
                     && expiry.zip(issued).is_some_and(|(expiry, issued)| {
                         expiry > now / 1000
                             && expiry > issued / 1000
+                            && now / 1000 < issued / 1000 + self.ttl_for(&scope.site)
                             && issued > risk
                             && issued <= now + SKEW_MS
                     })

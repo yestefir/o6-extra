@@ -71,7 +71,7 @@ impl Service {
         let mut decision = self.challenge.decision(site);
         if gateway && let Some(gear) = &self.gear {
             let always = self.challenge.always_for(site);
-            decision = super::super::Decision::fixed(always, self.challenge.difficulty);
+            decision = super::super::Decision::fixed(always, self.challenge.difficulty_for(site));
             let reply: GearReply = peer_call(
                 gear,
                 context,
@@ -376,7 +376,7 @@ impl Service {
         } else {
             let assessment = self
                 .challenge
-                .assess_with_context(ip, &input.ip, None, &decision, Some(context))
+                .assess_with_context(&scope, None, &decision, Some(context))
                 .await
                 .map_err(|_| Status::unknown("shared challenge storage unavailable"))?;
             // Automation never gets a clearance or an exemption.

@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from local_waf import exchange, running_waf
@@ -33,6 +34,50 @@ class Origin(BaseHTTPRequestHandler):
         pass
 
 
+def solve(page, bits):
+    token = re.search(r'var TOKEN = "([^"]+)"', page)[1]
+    target = re.search(r'var TARGET = "([^"]+)"', page)[1]
+    assert f"var DIFFICULTY = {bits};" in page
+    nonce = next(str(i) for i in range(4096)
+                 if hashlib.sha256(f"{token}:{i}".encode()).digest()[0] < (256 >> bits))
+    return json.dumps({"token": token, "target_id": target, "nonce": nonce})
+
+
+def check_profiles(waf):
+    def publish(sites):
+        draft = waf.signed("PUT", "/internal/config/draft", {"sites": sites})
+        return waf.signed("POST", "/internal/config/publish", {
+            "base_revision": draft["draft"]["base_revision"],
+        })["published"]["revision"]
+
+    base = waf.get("/v1/config")["published"]["sites"][0]
+    profile = {"difficulty": 6, "ttl_seconds": 120, "mode": "pow"}
+    shop = {**base, "name": "shop", "hosts": ["shop.test"], "challenge_profile": profile}
+    revision = publish([base, shop])
+    assert waf.get("/v1/challenge/sites")["sites"]["shop"]["profile"] == profile
+    headers = {"Host": "shop.test", "User-Agent": "profile-test", "Accept": "text/html"}
+    status, _, body = exchange(waf.proxy, "GET", "/", headers)
+    assert status == 503
+    proof = solve(body.decode(), 6)
+    status, fields, _ = exchange(waf.proxy, "POST", "/__waf/challenge",
+                                 {**headers, "Content-Type": "application/json"}, proof)
+    assert status == 200 and "Max-Age=120" in fields["Set-Cookie"]
+    headers["Cookie"] = fields["Set-Cookie"].split(";")[0]
+    assert exchange(waf.proxy, "GET", "/", headers)[0] == 200
+    status, _, body = exchange(waf.proxy, "GET", "/", {**headers, "Host": "other.test"})
+    assert status == 503 and b"var DIFFICULTY = 4;" in body
+    profile.update(mode="interactive", difficulty=7)
+    publish([base, shop])
+    status, _, body = exchange(waf.proxy, "GET", "/", headers)
+    assert status == 503 and b'var MODE = "interactive";' in body and b"var DIFFICULTY = 7;" in body
+    waf.signed("POST", "/internal/config/rollback", {"revision": revision})
+    assert exchange(waf.proxy, "GET", "/", headers)[0] == 200
+    shop["challenge_profile"] = {"ttl_seconds": 1}
+    publish([base, shop])
+    time.sleep(1.1)
+    assert exchange(waf.proxy, "GET", "/", headers)[0] == 503
+
+
 def check(port, origin):
     def request(path, headers, data=None):
         return exchange(port, "GET" if data is None else "POST", path,
@@ -57,13 +102,7 @@ def check(port, origin):
     status, fields, body = request("/", navigation)
     assert status == 503 and fields.get_content_type() == "text/html", (status, fields)
     assert not origin.seen, origin.seen
-    page = body.decode()
-    token = re.search(r'var TOKEN = "([^"]+)"', page)[1]
-    target = re.search(r'var TARGET = "([^"]+)"', page)[1]
-    assert "var DIFFICULTY = 4;" in page
-    nonce = next(str(i) for i in range(4096)
-                 if hashlib.sha256(f"{token}:{i}".encode()).digest()[0] < 16)
-    proof = json.dumps({"token": token, "target_id": target, "nonce": nonce})
+    proof = solve(body.decode(), 4)
     status, fields, body = request("/__waf/challenge", {"Content-Type": "application/json"}, proof)
     assert status == 200 and json.loads(body)["ok"], (status, body)
     cookie = fields["Set-Cookie"].split(";")[0]
@@ -83,6 +122,8 @@ def main(binary, rules):
         challenge = {"enabled": True, "difficulty": 4, "allow_local_replay_storage": True}
         try:
             with running_waf(binary, rules, origin, mode="block", challenge=challenge) as waf:
+                check_profiles(waf)
+                origin.seen.clear()
                 check(waf.proxy, origin)
         finally:
             origin.shutdown()

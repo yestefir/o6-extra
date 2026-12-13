@@ -371,9 +371,7 @@ impl<'a> Exchange<'a> {
                             ray,
                         ));
                     }
-                    let Ok(assessment) = challenge
-                        .assess(client_ip, &client_ip.to_string(), database, &decision)
-                        .await
+                    let Ok(assessment) = challenge.assess(&binding, database, &decision).await
                     else {
                         return Err(error(
                             StatusCode::SERVICE_UNAVAILABLE,

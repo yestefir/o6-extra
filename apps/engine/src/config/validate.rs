@@ -172,7 +172,15 @@ impl Config {
             } else if !site.ws_routes.is_empty() {
                 return Err(format!("site {}: ws_routes requires ws_upstream", site.name).into());
             }
-            if site.challenge && !self.challenge.enabled() {
+            if let Some(profile) = &site.challenge_profile {
+                if !crate::challenge::valid_site_id(&site.name) {
+                    return Err(format!("invalid challenge site id: {}", site.name).into());
+                }
+                profile
+                    .validate()
+                    .map_err(|error| format!("site {}: {error}", site.name))?;
+            }
+            if (site.challenge || site.challenge_profile.is_some()) && !self.challenge.enabled() {
                 return Err(
                     format!("site {}: challenge requires challenge.enabled", site.name).into(),
                 );

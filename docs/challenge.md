@@ -127,12 +127,36 @@ challenge, and the verification endpoint stays reachable regardless of it.
 
 ### Per-site settings
 
-`challenge.sites.<site>` accepts `enabled`, `always_challenge`, `exempt_paths`
-and [`pages_dir`](multi-site.md#site-pages); omitted values come from the global
-policy. A site list replaces
+`challenge.sites.<site>` accepts `enabled`, `always_challenge`, `exempt_paths`,
+`profile` and [`pages_dir`](multi-site.md#site-pages). Omitted values come from
+the global policy. A site list replaces
 the global one, and `[]` removes all exemptions. The legacy
 `sites[].challenge: true` turns `always_challenge` on when the site setting is
 absent.
+
+With `challenge.enabled: true`, a built-in proxy can publish a site profile
+through the same draft and rollback workflow as other site settings.
+
+```yaml
+sites:
+  - name: shop
+    listen: "0.0.0.0:8080"
+    upstream: "http://shop:3000"
+    challenge_profile:
+      mode: interactive
+      difficulty: 16
+      ttl_seconds: 3600
+```
+
+The site field replaces the entire `challenge.sites.shop.profile` block when
+present. Each omitted key uses the global default. The challenge module accepts
+the same profile under `sites.shop.profile` in its own settings.
+Modes are `pow` and `interactive`, difficulty is 1–20 bits, and clearance
+lifetime is 1–2,591,940 seconds. The effective base profile appears in
+`GET /v1/challenge/sites?site=shop`. Risk and adaptive settings can still
+adjust the proof. Each request checks an existing cookie against the current
+mode, difficulty and lifetime. Extending the lifetime cannot extend a signed
+expiry. IP trust and risk history remain shared.
 
 Sites can be switched at run time through the
 [management API](api/management-api.md#challenge). Changes are shared through

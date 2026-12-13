@@ -393,6 +393,8 @@ pub struct Site {
     pub max_concurrent_requests: Option<usize>,
     #[serde(default)]
     pub challenge: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub challenge_profile: Option<crate::challenge::Profile>,
     pub identity: Option<bool>,
 }
 

@@ -143,6 +143,14 @@ async fn serve(
     if modular.is_some() && cfg.sites.iter().any(|site| site.reputation.is_some()) {
         return Err("per-site reputation requires the built-in reputation store".into());
     }
+    if modular.is_some()
+        && cfg
+            .sites
+            .iter()
+            .any(|site| site.challenge_profile.is_some())
+    {
+        return Err("configure challenge profiles on the challenge module".into());
+    }
     let metrics_listen = modular
         .as_ref()
         .and_then(|runtime| runtime.metrics_listen.as_deref())

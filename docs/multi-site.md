@@ -43,6 +43,7 @@ sites:
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |
 | Identity header | `sites[].identity` |
+| Challenge mode, difficulty and clearance lifetime | [`sites[].challenge_profile`](challenge.md#per-site-settings) |
 | Challenge on or off, scope, exempt paths, **page** | `challenge.sites.<name>` |
 | Maintenance switch, exclusion, **page** | `maintenance.sites.<name>` |
 
