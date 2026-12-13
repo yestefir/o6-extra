@@ -156,6 +156,53 @@ for the signed API and conflict handling.
 
 See the [management API](api/management-api.md#rules).
 
+## Stage a rollout
+
+Use [rollout_rules.py](api/examples/rollout_rules.py) with Python 3.10 or
+later. Each stage represents an independent deployment with its own rule
+storage. A process without PostgreSQL occupies a stage by itself. Within a
+shared deployment list each replica by its direct management URL. The first
+is the publisher. Do not use a load-balanced address or split one database
+across stages. The tool checks version agreement, not database identity.
+
+Set `rule_reload_interval_seconds: 0` on all replicas before staging the
+files. Use a separate monitor deployment for the trial. Keep the previous
+rules and sign requests with the management credentials in environment
+variables. For example, `TRIAL` selects `TRIAL_ACCESS_KEY` and
+`TRIAL_SECRET_KEY`. The default prefix is `WAF`.
+
+Create a local plan, replacing the placeholders with the full active and
+candidate SHA-256 digests from `GET /v1/rules/versions`:
+
+```json
+{
+  "base_digest": "<active digest>",
+  "target_digest": "<source digest>",
+  "stages": [
+    {"name": "trial", "replicas": [{"url": "https://trial.internal", "credentials": "TRIAL"}]},
+    {"name": "fleet", "replicas": [{"url": "https://a.internal"}, {"url": "https://b.internal"}]}
+  ]
+}
+```
+
+```sh
+python docs/api/examples/rollout_rules.py plan.json trial
+python docs/api/examples/rollout_rules.py plan.json trial --apply
+# Review monitor matches and the agreed latency and error thresholds first.
+python docs/api/examples/rollout_rules.py plan.json fleet
+python docs/api/examples/rollout_rules.py plan.json fleet --apply
+# If needed, restore the retained base snapshot, one stage at a time.
+python docs/api/examples/rollout_rules.py plan.json fleet --rollback --apply
+```
+
+Without `--apply`, the command only previews the selected change. Promotion
+requires the preceding stages to be ready and running the target digest.
+Each publication checks the base version, file digests and previews, then
+waits for all listed replicas in that stage to report the same new version.
+If verification fails after the write, inspect the actual versions before
+retrying or rolling back. Traffic weighting and the observation window
+remain under the operator's control.
+
 ## Attack playbooks
 
 Rules match one request. To follow an attack over several requests, as ordered

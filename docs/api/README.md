@@ -15,6 +15,7 @@ Tooling:
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1 description of the management API |
 | [`o6-extra.postman_collection.json`](o6-extra.postman_collection.json) | Postman collection that signs requests |
 | [`examples/waf_api.py`](examples/waf_api.py) | Python client (standard library) |
+| [`examples/rollout_rules.py`](examples/rollout_rules.py) | [Staged rule publication and rollback](../rules.md#stage-a-rollout) |
 | [`examples/waf-api.mjs`](examples/waf-api.mjs) | Node.js client (no dependencies) |
 | [`examples/verify_client.py`](examples/verify_client.py) | Verify `X-WAF-Client` in your application |
 

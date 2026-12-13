@@ -9,6 +9,9 @@ import time
 
 from local_waf import exchange, running_waf
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs/api/examples"))
+from rollout_rules import rollout
+
 VERSIONS = "/v1/rules/versions"
 PREVIEW = "/internal/rules/preview"
 ACTIVATE = "/internal/rules/activate"
@@ -86,6 +89,45 @@ def check_local(binary, root, origin):
         waf.signed("POST", ACTIVATE, change, expected=409)
 
 
+def check_stages(binary, root, origin, postgres):
+    canary = root / "canary"
+    fleet = root / "fleet"
+    for path in (canary, fleet):
+        write_rules(path, "next")
+    with (running_waf(binary, canary, origin, mode="monitor") as trial,
+          running_waf(binary, fleet, origin, mode="block", postgres=postgres) as a,
+          running_waf(binary, fleet, origin, mode="block", postgres=postgres) as b):
+        def replica(waf, prefix):
+            os.environ[prefix + "_ACCESS_KEY"] = waf.key
+            os.environ[prefix + "_SECRET_KEY"] = waf.secret
+            return {"url": f"http://127.0.0.1:{waf.admin}", "credentials": prefix}
+        for path in (canary, fleet):
+            write_rules(path, "candidate")
+        state = trial.get(VERSIONS)
+        plan = {"base_digest": state["digest"], "target_digest": state["source_digest"],
+                "stages": [{"name": "trial", "replicas": [replica(trial, "TRIAL")]},
+                           {"name": "fleet", "replicas": [replica(a, "FIRST"), replica(b, "SECOND")]}]}
+        try:
+            rollout(plan, "fleet", apply=True)
+        except RuntimeError as err:
+            assert "trial has not converged" in str(err)
+        else:
+            raise AssertionError("out-of-order publication succeeded")
+        assert rollout(plan, "trial")["status"] == "preview"
+        assert trial.get(VERSIONS)["digest"] == state["digest"]
+        assert rollout(plan, "trial", apply=True)["status"] == "verified"
+        assert exchange(trial.proxy, "GET", "/candidate", {"User-Agent": "test"})[0] == 200
+        event = trial.get("/v1/events")[0]
+        assert event["action"] == "monitored" and event["rule"] == "rule-candidate"
+        check_rules(a, "next", "candidate")
+        assert rollout(plan, "fleet", apply=True)["replicas"] == 2
+        for waf in (a, b):
+            check_rules(waf, "candidate", "next")
+        assert rollout(plan, "fleet", apply=True, rollback=True)["status"] == "verified"
+        for waf in (a, b):
+            check_rules(waf, "next", "candidate")
+
+
 def check(binary, root, origin):
     check_local(binary, root, origin)
     postgres = {"url": os.environ["WAF_TEST_POSTGRES_URL"]}
@@ -122,6 +164,7 @@ def check(binary, root, origin):
             for waf in (first, restarted):
                 wait_for_version(waf, 4)
                 check_rules(waf, "next", "current")
+    check_stages(binary, root, origin, postgres)
 
 
 if __name__ == "__main__":

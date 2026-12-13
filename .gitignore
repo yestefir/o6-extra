@@ -1,5 +1,6 @@
 /target/
 /scripts/__pycache__/
+/docs/api/examples/__pycache__/
 /.env
 /data/
 /plugins/
