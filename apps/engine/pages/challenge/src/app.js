@@ -51,6 +51,7 @@
   }
 
   function capturePointer(event) {
+    if (!event.isTrusted) return;
     interactionMode = event.pointerType === "touch" ? "touch" : "pointer";
     pointerEvents = Math.min(10000, pointerEvents + 1);
     if (lastPointer) {
@@ -64,18 +65,22 @@
 
   document.addEventListener("pointermove", capturePointer, { passive: true });
   document.addEventListener("pointerdown", function (event) {
+    if (!event.isTrusted) return;
     interactionMode = event.pointerType === "touch" ? "touch" : "pointer";
     pointerEvents = Math.min(10000, pointerEvents + 1);
   }, { passive: true });
-  document.addEventListener("mousedown", function () {
+  document.addEventListener("mousedown", function (event) {
+    if (!event.isTrusted) return;
     if (!interactionMode) interactionMode = "pointer";
     pointerEvents = Math.min(10000, pointerEvents + 1);
   }, { passive: true });
-  document.addEventListener("touchstart", function () {
+  document.addEventListener("touchstart", function (event) {
+    if (!event.isTrusted) return;
     interactionMode = "touch";
     touchEvents = Math.min(100, touchEvents + 1);
   }, { passive: true });
-  document.addEventListener("touchend", function () {
+  document.addEventListener("touchend", function (event) {
+    if (!event.isTrusted) return;
     touchEvents = Math.min(100, touchEvents + 1);
   }, { passive: true });
   document.addEventListener("visibilitychange", onVisibilityChange);
@@ -194,10 +199,10 @@
     return {
       elapsed_ms: Math.min(290000, Math.max(500, curElapsed)),
       visible_ms: Math.min(290000, curVisible),
-      pointer_events: mode === "pointer" ? Math.max(1, pointerEvents) : pointerEvents,
+      pointer_events: pointerEvents,
       pointer_travel: Math.min(5, Math.max(0, pointerTravel)),
-      touch_events: mode === "touch" ? Math.max(1, touchEvents) : touchEvents,
-      target_hits: Math.max(1, Math.min(2, targetHits)),
+      touch_events: touchEvents,
+      target_hits: targetHits,
       focus_changes: Math.min(100, Math.max(0, focusChanges)),
       viewport: window.innerWidth < 700 ? "small" : "large",
       interaction_mode: mode,
@@ -242,20 +247,16 @@
   }
 
   function startInteractive(event) {
+    if (!event || !event.isTrusted) return;
     if (hasFailed) {
       location.reload();
       return;
     }
-    if (!interactionMode) {
-      interactionMode = (event && event.pointerType === "touch") ? "touch" : "pointer";
-    }
-    if (interactionMode === "pointer" && pointerEvents === 0) {
-      pointerEvents = 1;
-    }
-    if (interactionMode === "touch" && touchEvents === 0) {
-      touchEvents = 1;
-    }
-    targetHits = Math.min(2, Math.max(1, targetHits + 1));
+    // Keyboard and assistive-technology activation generally produces a
+    // click with detail zero, without a preceding pointer event.
+    if (event.detail === 0) interactionMode = "keyboard";
+    else if (!interactionMode) interactionMode = event.pointerType === "touch" ? "touch" : "pointer";
+    targetHits = Math.min(2, targetHits + 1);
     if (humanButton) humanButton.disabled = true;
     var box = RT.el("human-check-box");
     if (box) box.className = "check-box loading";
@@ -268,7 +269,7 @@
   if (MODE === "interactive") {
     if (humanButton) {
       humanButton.addEventListener("keydown", function (event) {
-        if (event.key === "Enter" || event.key === " ") interactionMode = "keyboard";
+        if (event.isTrusted && (event.key === "Enter" || event.key === " ")) interactionMode = "keyboard";
       });
       humanButton.addEventListener("click", startInteractive);
     }
