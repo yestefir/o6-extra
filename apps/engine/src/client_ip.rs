@@ -241,11 +241,7 @@ pub fn parse_networks(values: &[String]) -> Result<Vec<IpNet>, String> {
                 network
             } else {
                 match value.parse::<IpAddr>() {
-                    Ok(IpAddr::V4(address)) => IpNet::from(IpAddr::V4(address)),
-                    Ok(IpAddr::V6(address)) if address.to_ipv4_mapped().is_some() => IpNet::V6(
-                        ipnet::Ipv6Net::new(address, 32).map_err(|error| error.to_string())?,
-                    ),
-                    Ok(IpAddr::V6(address)) => IpNet::from(IpAddr::V6(address)),
+                    Ok(address) => IpNet::from(address.to_canonical()),
                     Err(_) => {
                         return Err(format!("invalid CIDR address: {value}"));
                     }
@@ -277,6 +273,22 @@ fn parse_ip(value: &[u8]) -> Option<IpAddr> {
 mod tests {
     use super::*;
     use http::HeaderValue;
+
+    #[test]
+    fn mapped_proxy_addresses_keep_their_host_or_network_scope() {
+        for address in ["::ffff:192.0.2.7", "::ffff:192.0.2.7/128", "192.0.2.7"] {
+            let nets = parse_networks(&[address.into()]).unwrap();
+            assert_eq!(nets, ["192.0.2.7/32".parse::<IpNet>().unwrap()]);
+            let resolver = Resolver::new(&nets, &[]);
+            assert!(resolver.trusts("::ffff:192.0.2.7".parse().unwrap()));
+            assert!(!resolver.trusts("192.0.2.8".parse().unwrap()));
+            assert!(!resolver.trusts("::1".parse().unwrap()));
+        }
+        assert_eq!(
+            parse_networks(&["::ffff:192.0.2.0/120".into()]).unwrap(),
+            ["192.0.2.0/24".parse::<IpNet>().unwrap()]
+        );
+    }
 
     #[test]
     fn go_client_ip_cases() {
