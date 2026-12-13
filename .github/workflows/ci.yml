@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches: [main]
   pull_request:
@@ -70,6 +71,8 @@ jobs:
           cargo build --locked --bin waf
           target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
           python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
+      - name: Verify monitor mode preserves oversized responses and request flow
+        run: python ../../scripts/test_monitor_mode.py target/debug/waf target/acceptance-rules
       - name: Verify proxy chain resolution and event attribution
         run: python ../../scripts/test_client_ip.py target/debug/waf target/acceptance-rules
       - name: Verify site policy isolation through publication and restore
