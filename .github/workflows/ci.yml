@@ -52,6 +52,11 @@ jobs:
         env:
           WAF_TEST_PLUGIN_COMPONENT: target/plugin-examples/wasm32-wasip2/release/status_counter.wasm
         run: cargo test --locked
+      - name: Check browser navigation and background requests through the proxy
+        run: |
+          cargo build --locked --bin waf
+          target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
+          python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
       - name: Run Redis tests
         env:
           WAF_TEST_REDIS_URL: redis://127.0.0.1:6379/

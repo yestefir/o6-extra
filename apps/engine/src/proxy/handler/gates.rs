@@ -406,7 +406,13 @@ impl<'a> Exchange<'a> {
                             "challenged",
                             &format!("ray={ray}"),
                         );
-                        return Err(challenge.page(&binding, &ray, &assessment));
+                        return Err(challenge.required_response(
+                            &method,
+                            request.headers(),
+                            &binding,
+                            &ray,
+                            &assessment,
+                        ));
                     }
                 }
             } else if is_verify {

@@ -1,6 +1,127 @@
 use super::*;
 
+// This only selects the response format after the clearance check has failed.
+// Fetch metadata and Accept must never grant access to the upstream.
+fn wants_page(method: &Method, headers: &HeaderMap) -> bool {
+    if method != Method::GET
+        || [
+            "rsc",
+            "next-router-state-tree",
+            "next-router-prefetch",
+            "next-action",
+            "x-nextjs-data",
+            "x-requested-with",
+            "range",
+            "purpose",
+            "sec-purpose",
+        ]
+        .iter()
+        .any(|name| headers.contains_key(*name))
+    {
+        return false;
+    }
+    for (name, expected) in [
+        ("sec-fetch-mode", "navigate"),
+        ("sec-fetch-dest", "document"),
+    ] {
+        if headers
+            .get_all(name)
+            .iter()
+            .any(|v| !v.as_bytes().eq_ignore_ascii_case(expected.as_bytes()))
+        {
+            return false;
+        }
+    }
+    let mut html = false;
+    for value in headers.get_all(header::ACCEPT) {
+        let Ok(value) = value.to_str() else {
+            return false;
+        };
+        for item in value.split(',') {
+            let mut parts = item.split(';');
+            let media = parts.next().unwrap_or_default().trim();
+            if media.eq_ignore_ascii_case("text/x-component") {
+                return false;
+            }
+            if media.eq_ignore_ascii_case("text/html")
+                && parts.all(|param| {
+                    let Some((key, value)) = param.split_once('=') else {
+                        return true;
+                    };
+                    !key.trim().eq_ignore_ascii_case("q")
+                        || value
+                            .trim()
+                            .parse::<f32>()
+                            .is_ok_and(|q| q > 0.0 && q <= 1.0)
+                })
+            {
+                html = true;
+            }
+        }
+    }
+    html
+}
+
+#[test]
+fn only_document_requests_get_html() {
+    let mut headers = HeaderMap::new();
+    assert!(!wants_page(&Method::GET, &headers));
+    headers.insert(
+        header::ACCEPT,
+        HeaderValue::from_static("text/html;q=0, */*"),
+    );
+    assert!(!wants_page(&Method::GET, &headers));
+    headers.insert(
+        header::ACCEPT,
+        HeaderValue::from_static("Text/HTML;q=0.8, */*"),
+    );
+    assert!(wants_page(&Method::GET, &headers));
+    assert!(!wants_page(&Method::POST, &headers));
+    for (name, value) in [
+        ("sec-fetch-mode", "cors"),
+        ("sec-fetch-dest", "empty"),
+        ("accept", "text/x-component"),
+        ("rsc", "1"),
+        ("next-router-prefetch", "1"),
+        ("sec-purpose", "prefetch"),
+        ("range", "bytes=0-10"),
+        ("x-requested-with", "XMLHttpRequest"),
+    ] {
+        let mut background = headers.clone();
+        background.append(name, HeaderValue::from_static(value));
+        assert!(!wants_page(&Method::GET, &background), "{name}");
+    }
+}
+
 impl Challenge {
+    pub fn required_response(
+        &self,
+        method: &Method,
+        headers: &HeaderMap,
+        scope: &Scope,
+        ray: &str,
+        assessment: &Assessment,
+    ) -> Response<Body> {
+        if wants_page(method, headers) {
+            return self.page(scope, ray, assessment);
+        }
+        (
+            StatusCode::FORBIDDEN,
+            [
+                ("cache-control", "no-store"),
+                ("x-content-type-options", "nosniff"),
+                ("x-waf-challenge", "1"),
+                ("x-waf-challenge-level", assessment.level.label()),
+                ("x-waf-ray", ray),
+            ],
+            axum::Json(serde_json::json!({
+                "error": "access requires browser verification",
+                "reason": "challenge_required",
+            })),
+        )
+            .into_response()
+    }
+
     pub fn stats(&self) -> serde_json::Value {
         let rejected = self.rejected.lock().expect("challenge stats");
         let verified = self.verified.load(Relaxed);
@@ -35,7 +156,7 @@ impl Challenge {
             .unwrap_or(&self.template)
     }
 
-    pub fn page(&self, scope: &Scope, ray: &str, assessment: &Assessment) -> Response<Body> {
+    pub(super) fn page(&self, scope: &Scope, ray: &str, assessment: &Assessment) -> Response<Body> {
         let Ok(target) = random_hex() else {
             self.record_rejection("entropy");
             return reject(

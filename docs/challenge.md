@@ -89,6 +89,19 @@ A page request without a valid clearance receives the challenge page with status
 `x-waf-ray`. A shielded path answers `403` with `"reason": "path_shield"`
 instead of a page.
 
+The proxy only sends HTML for a GET accepting `text/html`. When present,
+`Sec-Fetch-Mode` and `Sec-Fetch-Dest` must indicate a document navigation.
+Background requests such as Next.js RSC, Nuxt payloads, prefetches, range
+reads and API calls without HTML acceptance get `403` JSON with
+`reason: "challenge_required"` and the same challenge headers when they
+need verification. Neither response reaches the application. The explicit
+`challenge.page` RPC still returns the HTML template.
+
+Handle that response before parsing application data. Offer a full browser
+navigation to a protected page on the same origin, then retry the read after
+verification. Do not automatically replay writes. A legacy client requesting
+HTML without fetch metadata can still receive the page.
+
 > Because only `GET` requests (and shielded paths) are challenged, the challenge
 > does not protect other methods. Use [rate limits](rate-limiting.md) and
 > shielded paths for those.

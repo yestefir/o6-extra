@@ -379,7 +379,7 @@ impl Service {
                 .assess_with_context(ip, &input.ip, None, &decision, Some(context))
                 .await
                 .map_err(|_| Status::unknown("shared challenge storage unavailable"))?;
-            // Automation gets the page but never a clearance or an exemption.
+            // Automation never gets a clearance or an exemption.
             let cleared = !super::super::automated_client(&headers)
                 && (self.challenge.can_pass(&scope, &headers, &assessment)
                     || (gateway && self.challenge.known(ip, &decision, None, &assessment).await)
@@ -398,12 +398,16 @@ impl Service {
             if operation == "challenge.clearance" || (gateway && cleared) {
                 return Ok(json!({"allowed": cleared}));
             }
+            let ray = crate::events::ray_id();
             if gateway {
                 self.observe(context, &input.site, ip, &input.ip, "challenged")
                     .await?;
+                self.challenge
+                    .required_response(&method, &headers, &scope, &ray, &assessment)
+            } else {
+                // The explicit challenge.page operation always renders the template.
+                self.challenge.page(&scope, &ray, &assessment)
             }
-            self.challenge
-                .page(&scope, &crate::events::ray_id(), &assessment)
         };
         if response
             .headers()
