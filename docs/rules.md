@@ -117,14 +117,18 @@ active.
 
 ## Rule versions with PostgreSQL
 
-With PostgreSQL, replicas follow a shared active rule version. At startup the
-WAF publishes the validated local rules if the database is empty or its rule
-digest differs. An identical digest reuses the current version. This startup
-check also runs with `rule_reload_interval_seconds: 0`. When the proxy can start
-without PostgreSQL, it uses the validated local rules until it can connect and
-publish them. During later outages the last active set stays in use. Keep the
-same rule sources on every replica, including when restarting or rolling back
-a release.
+With PostgreSQL, the first replica seeds an empty database from its validated
+local rules. Replicas joining an existing deployment adopt the shared active
+version. Restarting a replica with different files no longer publishes them.
+This also applies when `rule_reload_interval_seconds: 0`. If the proxy starts
+without PostgreSQL, it uses validated local rules until it can connect and
+follow the shared version. During later outages the last active set stays in use.
+
+When upgrading, compare `source_digest` with `digest` in `/v1/rules/status`.
+If they differ, confirm which version you want to run. With file reload enabled,
+apply changes to a running replica after it has joined the shared version.
+Keep the same rule sources on every replica. Rolling back an image alone
+does not roll back the active rules.
 
 Later file changes are published after validation and a database transaction.
 Of concurrent publishers working from the same version, the first successful

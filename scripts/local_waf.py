@@ -50,7 +50,7 @@ class LocalWaf:
 
 
 @contextmanager
-def running_waf(binary, rules, origin, *, mode, **options):
+def running_waf(binary, rules, origin, *, mode, reload_seconds=0, **options):
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as proxy, socket.socket() as admin:
             for sock in (proxy, admin):
@@ -63,7 +63,7 @@ def running_waf(binary, rules, origin, *, mode, **options):
             "sites": [{"name": "test", "listen": f"127.0.0.1:{waf.proxy}",
                        "upstream": f"http://127.0.0.1:{origin.server_port}"}],
             "rules_dir": str(Path(rules).resolve()),
-            "rule_reload_interval_seconds": 0,
+            "rule_reload_interval_seconds": reload_seconds,
             "data_api": {"enabled": True, "listen": f"127.0.0.1:{waf.admin}",
                          "access_key": waf.key, "secret_key": waf.secret},
         }))

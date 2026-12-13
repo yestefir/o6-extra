@@ -244,6 +244,15 @@ impl RuleBank {
             return Ok(None);
         }
         let candidate = sources.compile(self.core.as_deref(), &self.overlays)?;
+        self.validate_candidate(&candidate)?;
+        *self
+            .source_digest
+            .write()
+            .expect("rule source lock poisoned") = candidate.digest.clone();
+        Ok(Some(candidate))
+    }
+
+    fn validate_candidate(&self, candidate: &RuleSnapshot) -> Result<(), RuleError> {
         if !self.allow_empty {
             for site in &self.sites {
                 if candidate.enabled_rule_count(site, &self.categories) == 0 {
@@ -254,11 +263,7 @@ impl RuleBank {
                 }
             }
         }
-        *self
-            .source_digest
-            .write()
-            .expect("rule source lock poisoned") = candidate.digest.clone();
-        Ok(Some(candidate))
+        Ok(())
     }
 
     fn install(&self, mut snapshot: RuleSnapshot) {
@@ -308,14 +313,15 @@ impl RuleBank {
                 sites
             }
         };
-        Ok(RuleSnapshot::new(core, sites, stored.directory, digest))
+        let snapshot = RuleSnapshot::new(core, sites, stored.directory, digest);
+        self.validate_candidate(&snapshot)?;
+        Ok(snapshot)
     }
 
     async fn sync(
         self: &Arc<Self>,
         database: &Database,
         pending: &mut Option<RuleSnapshot>,
-        startup: bool,
     ) -> Result<(), RuleError> {
         let previous = self.snapshot();
         let mut state = database.rule_state().await?;
@@ -325,15 +331,11 @@ impl RuleBank {
                 .as_ref()
                 .is_none_or(|stored| stored.digest != candidate.digest)
         };
-        if seed || pending.as_ref().is_some_and(differs) {
+        // Until a replica has installed a shared version, its local files may
+        // be older than the database. Only seed an empty database in that case.
+        if seed || (previous.persistent_version > 0 && pending.as_ref().is_some_and(differs)) {
             let candidate = pending.as_ref().unwrap_or(&previous);
-            // At startup this engine has not seen the stored version yet; the
-            // rules on disk are newer than what the database remembers.
-            let expected = match (&state, startup) {
-                (None, _) => 0,
-                (Some(stored), true) => stored.version,
-                (Some(_), false) => previous.persistent_version,
-            };
+            let expected = if seed { 0 } else { previous.persistent_version };
             database
                 .activate_rules(&candidate.digest, &candidate.stored(), expected)
                 .await?;
@@ -370,11 +372,9 @@ impl RuleBank {
     }
 
     pub async fn initialize(self: &Arc<Self>, database: &Database) {
-        // The rules read from disk win over an older stored snapshot, the same
-        // way a change made while the engine runs does.
-        let mut disk = Some((*self.snapshot()).clone());
+        let mut pending = None;
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
-            while self.sync(database, &mut disk, true).await.is_err() {
+            while self.sync(database, &mut pending).await.is_err() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         })
@@ -398,11 +398,7 @@ impl RuleBank {
             source_interval
         };
         let mut last_source_check = tokio::time::Instant::now();
-        let mut pending = {
-            let snapshot = self.snapshot();
-            (database.is_some() && snapshot.persistent_version == 0).then(|| (*snapshot).clone())
-        };
-        let mut startup = pending.is_some();
+        let mut pending = None;
         let mut sync_ok = true;
         loop {
             tokio::select! {
@@ -435,10 +431,7 @@ impl RuleBank {
                 }
             }
             if let Some(database) = &database {
-                let result = self.sync(database, &mut pending, startup).await;
-                if result.is_ok() {
-                    startup = false;
-                }
+                let result = self.sync(database, &mut pending).await;
                 if sync_ok && let Err(err) = &result {
                     tracing::warn!(%err, "WAF persistent rule sync failed");
                 }
