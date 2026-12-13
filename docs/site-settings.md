@@ -4,6 +4,13 @@ Sites can be edited from the console (**Siteler**) or the
 [management API](api/management-api.md#site-settings) while the proxy runs.
 This replaces editing `waf.yml` and restarting for the settings below.
 
+The main management key opens the full editor. With a
+[site key](api/management-api.md#site-access), the console shows the assigned
+site, its events and its review queue. Viewers have read access. Site
+administrators can switch maintenance or browser verification for that site
+and manage its isolated IP bans. The site maintenance switch shows the local
+setting. A global maintenance window may still be active.
+
 ## Draft, publish, restore
 
 1. **Draft.** An edit is saved as a draft. Saving checks it with the rules used at

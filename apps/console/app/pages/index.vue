@@ -31,7 +31,7 @@ if (authenticated.value) {
 }
 let refreshTimer: number | undefined
 
-const nav = [
+const navigation = [
   { id: 'overview' as const, icon: LayoutDashboard },
   { id: 'traffic' as const, icon: Activity },
   { id: 'reviews' as const, icon: ShieldAlert },
@@ -40,9 +40,15 @@ const nav = [
   { id: 'protection' as const, icon: ShieldCheck },
   { id: 'settings' as const, icon: SlidersHorizontal },
 ]
+const scope = computed(() => data.value?.scope)
+const nav = computed(() => data.value && !scope.value ? navigation :
+  navigation.filter(item => ['overview', 'traffic', 'reviews'].includes(item.id)))
+watch(nav, items => {
+  if (!items.some(item => item.id === view.value)) view.value = 'overview'
+})
 const pageTitle = computed(() => t(view.value))
 const readiness = computed(() => data.value?.readiness?.ready === true)
-const partialOverview = computed(() => data.value && Object.values(data.value).includes(null))
+const partialOverview = computed(() => !scope.value && data.value && Object.values(data.value).includes(null))
 const rateLimitLabel = computed(() => {
   const enabled = data.value?.rateLimit?.enabled
   return typeof enabled === 'boolean' ? t(enabled ? 'enabled' : 'disabled') : '—'
@@ -74,6 +80,7 @@ async function connect() {
       method: 'POST',
       body: { accessKey: accessKey.value, secretKey: secretKey.value },
     })
+    view.value = 'overview'
     authenticated.value = true
     secretKey.value = ''
     accessKey.value = ''
@@ -92,7 +99,9 @@ async function refresh() {
   if (!authenticated.value || busy.value) return
   busy.value = true
   try {
-    data.value = await $fetch<Overview>('/api/overview')
+    const overview = await $fetch<Overview>('/api/overview')
+    if (!authenticated.value) return
+    data.value = overview
     lastUpdated.value = new Date()
     error.value = ''
   } catch (reason) {
@@ -102,6 +111,7 @@ async function refresh() {
       refreshTimer = undefined
       authenticated.value = false
       data.value = null
+      clearNuxtData()
     }
     error.value = readConsoleError(reason)
   } finally {
@@ -114,6 +124,7 @@ async function disconnect() {
   try { await $fetch('/api/auth/logout', { method: 'POST' }) } catch { /* cookie expires at session end */ }
   authenticated.value = false
   data.value = null
+  clearNuxtData()
   accessKey.value = ''
   secretKey.value = ''
   error.value = ''
@@ -173,7 +184,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar" :class="{ 'sidebar-open': sidebarOpen }">
       <div class="sidebar-brand"><span class="brand-mark"><img class="brand-symbol" src="/brand/o6-extra-mark.svg" alt="" /></span><span>o6-extra<span class="brand-muted">/</span>WAF</span><button :aria-label="t('closeMenu')" class="mobile-close" @click="sidebarOpen = false"><X :size="18" /></button></div>
       <nav class="side-nav">
-        <button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" @click="view = item.id; sidebarOpen = false"><component :is="item.icon" :size="18" /><span>{{ t(item.id) }}</span><span v-if="item.id === 'overview' && !readiness" class="nav-alert"></span></button>
+        <button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" @click="view = item.id; sidebarOpen = false"><component :is="item.icon" :size="18" /><span>{{ t(item.id) }}</span><span v-if="item.id === 'overview' && !scope && !readiness" class="nav-alert"></span></button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-bottom"><button @click="disconnect"><LogOut :size="16" /> {{ t('signOut') }}</button></div>
@@ -185,7 +196,8 @@ onBeforeUnmount(() => {
         <div class="page-heading"><div><h1>{{ pageTitle }}</h1></div><div class="heading-actions"><span class="updated-label"><Clock3 :size="14" /> {{ lastUpdated?.toLocaleTimeString(formatLocale) ?? '—' }}</span><button class="secondary-button" :disabled="busy" @click="refresh"><RefreshCw :size="15" :class="{ spin: busy }" /> {{ t('refresh') }}</button></div></div>
         <div v-if="error" class="connection-warning"><ShieldAlert :size="17" /><span>{{ translateError(error) }}</span><button @click="refresh">{{ t('retry') }}</button></div>
         <div v-else-if="partialOverview" class="connection-warning" role="status"><ShieldAlert :size="17" /><span>{{ t('partialOverview') }}</span><button @click="refresh">{{ t('retry') }}</button></div>
-        <template v-if="view === 'overview'">
+        <SiteOverview v-if="view === 'overview' && scope" :scope="scope" :updated="lastUpdated" />
+        <template v-else-if="view === 'overview'">
           <div class="metric-grid">
             <article class="metric-card"><div class="metric-top"><span class="metric-icon blue"><Activity :size="18" /></span><span class="metric-caption">{{ t('totalRequests') }}</span></div><div class="metric-value">{{ requestTotal }}</div><div class="metric-foot"><span class="neutral-trend">{{ t('sinceStartup') }}</span></div></article>
             <article class="metric-card"><div class="metric-top"><span class="metric-icon red"><ShieldAlert :size="18" /></span><span class="metric-caption">{{ t('eventTotal') }}</span></div><div class="metric-value">{{ eventTotal }}</div><div class="metric-foot"><span class="neutral-trend">{{ t('recordedEvents') }}</span></div></article>

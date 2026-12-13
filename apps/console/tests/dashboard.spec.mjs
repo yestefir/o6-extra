@@ -20,6 +20,9 @@ function close(server) {
 
 test('loads the dashboard on login and keeps available data during a WAF outage', async ({ page }) => {
   let degraded = false
+  let scope = {}
+  const scopedRequests = []
+  let bans = []
   const current = 'a'.repeat(64)
   const previous = 'b'.repeat(64)
   let activated
@@ -44,6 +47,15 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
   ]
   const waf = createServer(async (request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname
+    if (scope.site) scopedRequests.push(request.url)
+    if (path === '/internal/site-bans') {
+      if (request.method === 'POST') {
+        let body = ''
+        for await (const chunk of request) body += chunk
+        bans = [JSON.parse(body)]
+      }
+      if (request.method === 'DELETE') bans = []
+    }
     if (path === '/internal/config/draft') {
       let body = ''
       for await (const chunk of request) body += chunk
@@ -55,7 +67,8 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       activated = JSON.parse(body)
     }
     const routes = {
-      '/v1/auth/verify': {},
+      '/v1/auth/verify': scope,
+      '/internal/site-bans': bans,
       '/v1/config': config,
       '/internal/config/draft': { ...config, draft },
       '/v1/frameworks': { sites: [] },
@@ -72,7 +85,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       '/internal/rules/activate': { version: 8, digest: previous },
       '/v1/rate-limit': { enabled: true },
       '/v1/maintenance': { enabled: false, sites: {} },
-      '/v1/challenge/sites': { sites: {} },
+      '/v1/challenge/sites': { sites: scope.site ? { shop: { enabled: true, override: null } } : {} },
       '/internal/client-ip/resolve': {
         trusted_peer: true, resolution: { ip: '203.0.113.19', source: 'x-forwarded-for', skipped_hops: 1 },
       },
@@ -195,6 +208,33 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await expect(page.getByText('Degraded', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Some dashboard data is unavailable.')).toBeVisible()
     await expect(page.getByText('Event data is unavailable')).toBeVisible()
+
+    degraded = false
+    for (const role of ['viewer', 'site_admin']) {
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await expect(page.locator('#access-key')).toBeVisible()
+      scope = { site: 'shop', role }
+      await page.locator('#access-key').fill(randomBytes(12).toString('hex'))
+      await page.locator('#secret-key').fill(randomBytes(24).toString('hex'))
+      await page.locator('button[type=submit]').click()
+      await expect(page.getByText('No active site bans')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Sites', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Rule versions' })).toHaveCount(0)
+      const addBan = page.getByRole('button', { name: 'Ban IP', exact: true })
+      if (role === 'viewer') {
+        await expect(addBan).toHaveCount(0)
+        await expect(page.locator('.scoped button')).toHaveCount(0)
+      } else {
+        await page.getByLabel('IP address', { exact: true }).fill('192.0.2.30')
+        await page.getByLabel('Ban reason').fill('sample')
+        await addBan.click()
+        await expect(page.getByText('192.0.2.30')).toBeVisible()
+        await page.getByRole('button', { name: 'Remove ban' }).click()
+        await expect(page.getByText('No active site bans')).toBeVisible()
+      }
+    }
+    expect(scopedRequests.filter(url => url.startsWith('/internal/site-bans')).every(url => url.includes('?site=shop'))).toBe(true)
+    expect(scopedRequests).not.toContain('/v1/stats')
   } finally {
     if (server.exitCode === null && server.signalCode === null) {
       const exited = once(server, 'exit')
