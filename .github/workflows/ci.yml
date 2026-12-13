@@ -2,6 +2,7 @@ name: CI
 
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -101,6 +102,19 @@ jobs:
           WAF_TEST_REDIS_URL: redis://127.0.0.1:6379/
           WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres
         run: cargo test --locked -- --ignored
+      - name: Measure debug proxy smoke workload
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        run: python ../../scripts/benchmark_proxy.py target/debug/waf target/acceptance-rules --seconds 15 > target/proxy-performance.json
+      - name: Run the release proxy soak workload
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          cargo build --release --locked --bin waf
+          python ../../scripts/benchmark_proxy.py target/release/waf target/acceptance-rules --build release --seconds 300 > target/proxy-performance.json
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('apps/engine/target/proxy-performance.json') != ''
+        with:
+          name: proxy-performance-${{ github.sha }}
+          path: apps/engine/target/proxy-performance.json
 
   console:
     runs-on: ubuntu-latest

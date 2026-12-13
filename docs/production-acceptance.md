@@ -71,6 +71,27 @@ and queries the signed event API between samples. It emits ids, rules and
 measurements without request or response bodies. Use staging for the complete
 site configuration, concurrency, peak throughput and live acceptance.
 
+## Repeatable performance checks
+
+CI runs a 15-second debug smoke workload. Tag builds and manual CI runs use
+a five-minute release soak before publishing can proceed. Download the
+`proxy-performance-<commit>` artifact and compare like builds, worker counts,
+runner hardware and rule digests. To run the release workload from
+`apps/engine` on Linux:
+
+```sh
+cargo build --release --locked --bin waf
+target/release/waf --update-rules target/perf-rules --from rules-bundle
+python ../../scripts/benchmark_proxy.py target/release/waf target/perf-rules --build release --seconds 300
+```
+
+The loopback workload cycles through HTML, RSC, JSON and 64 KiB JavaScript
+responses on four persistent clients after a two-second warmup. Rate limits
+are off. Reported p50/p95/p99 include the local origin and body transfer.
+RSS samples cover only the proxy process. Compare the start, sampled peak,
+end and one-second series for drift. HTTP failures or incorrect response
+bodies fail the run. These synthetic values cannot set production thresholds.
+
 ## Stages
 
 1. **Staging:** reproduce TLS termination, proxy chain, rules, Redis and

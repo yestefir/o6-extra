@@ -77,6 +77,7 @@ def running_waf(binary, rules, origin, *, mode, reload_seconds=0, site_keys=None
         env["WAF_CHALLENGE_SECRET"] = secrets.token_hex(32)
         with subprocess.Popen([Path(binary).resolve(), config], cwd=tmp, env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            waf.pid = process.pid
             try:
                 deadline = time.monotonic() + 30
                 while time.monotonic() < deadline:
