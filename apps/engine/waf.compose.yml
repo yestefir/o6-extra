@@ -10,6 +10,10 @@ sites:
 rules_dir: /opt/waf/rules
 mode: block
 
+# Uncomment to load observer plugins from the read-only Compose mount.
+# plugins_dir: plugins
+# metrics_listen: "127.0.0.1:9100"
+
 # Sites edited in the console and the challenge switches are kept here.
 managed_dir: /var/lib/waf/managed
 

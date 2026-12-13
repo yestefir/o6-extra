@@ -1,0 +1,24 @@
+package webxtra:plugins@1.0.0;
+
+interface metrics {
+    /// Queue one increment for the current site. Names use lowercase ASCII
+    /// letters, digits and underscores and start with a letter.
+    increment-counter: func(name: string);
+}
+
+interface handler {
+    record response-event {
+        site: string,
+        method: string,
+        status: u16,
+        elapsed-ms: u64,
+    }
+
+    /// The proxy has selected its HTTP response, measured through headers.
+    on-response-ready: func(event: response-event);
+}
+
+world observer {
+    import metrics;
+    export handler;
+}

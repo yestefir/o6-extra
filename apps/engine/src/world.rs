@@ -29,7 +29,7 @@ use crate::{
     maintenance::Maintenance,
     managed::{Applier, ApplyReport, Manager},
     modular_proxy::{Clients, ProxyTimeoutOverrides},
-    postgres,
+    plugins, postgres,
     proxy::{self, AppState},
     rate_limit::RateLimiter,
     reputation,
@@ -63,6 +63,7 @@ pub struct Shared {
     pub events: Arc<events::Store>,
     pub limiter: Arc<RateLimiter>,
     pub tunnels: TaskTracker,
+    pub plugins: Option<Arc<plugins::Publisher>>,
     pub modular: Option<ModularParts>,
     pub proxy_timeouts: Option<ProxyTimeoutOverrides>,
     /// Shared so a replayed management request is still refused after a change.
@@ -193,6 +194,7 @@ pub async fn build(
             .with_challenge(challenge.clone())
             .with_playbooks(playbooks.clone())
             .with_frameworks(frameworks.clone())
+            .with_plugins(shared.plugins.clone())
             .with_modules(
                 shared
                     .modular

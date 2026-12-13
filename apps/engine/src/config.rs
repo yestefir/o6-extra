@@ -29,6 +29,8 @@ pub struct Config {
     /// `playbooks/<CVE>/*.wxs` for each framework. Absent: no framework playbooks.
     #[serde(default)]
     pub frameworks_dir: Option<PathBuf>,
+    /// Directory of observer components, loaded when the proxy starts.
+    pub plugins_dir: Option<PathBuf>,
     #[serde(default)]
     pub allow_empty_rules: bool,
     #[serde(default = "default_rule_reload_interval")]

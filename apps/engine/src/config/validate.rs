@@ -281,6 +281,12 @@ impl Config {
             return Err("configured timeout is out of range".into());
         }
         let config_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        if let Some(dir) = self.plugins_dir.as_mut() {
+            if dir.as_os_str().is_empty() {
+                return Err("plugins_dir must not be empty".into());
+            }
+            *dir = config_dir.join(&dir);
+        }
         crate::acme::validate(self, config_dir)?;
         self.maintenance.resolve(config_dir);
         self.challenge.resolve(config_dir);

@@ -1,6 +1,7 @@
 /target/
 /.env
 /data/
+/plugins/
 /apps/engine/target/
 /apps/engine/rules/
 /apps/engine/waf.yml

@@ -32,6 +32,7 @@ use crate::{
     maintenance,
     modular_proxy::{self, Admission, Clients, Inspection, SamplePhase},
     path_policy::{InspectionPaths, ShieldViolation},
+    plugins,
     rate_limit::{Limit, RateDecision, RateLimiter},
     reputation,
     request_spool::Budget as RequestSpoolBudget,
@@ -97,6 +98,7 @@ pub struct AppState {
     modules: Option<Arc<Clients>>,
     playbooks: Option<Arc<waf::playbook::Runtime>>,
     frameworks: Option<Arc<waf::frameworks::Registry>>,
+    plugins: Option<Arc<plugins::Publisher>>,
 }
 
 impl AppState {}

@@ -65,6 +65,7 @@ impl AppState {
             modules: None,
             playbooks: None,
             frameworks: None,
+            plugins: None,
         }
     }
 
@@ -75,6 +76,11 @@ impl AppState {
 
     pub fn with_frameworks(mut self, frameworks: Option<Arc<waf::frameworks::Registry>>) -> Self {
         self.frameworks = frameworks;
+        self
+    }
+
+    pub fn with_plugins(mut self, plugins: Option<Arc<plugins::Publisher>>) -> Self {
+        self.plugins = plugins;
         self
     }
 

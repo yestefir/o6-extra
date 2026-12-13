@@ -14,6 +14,10 @@ sites:
 
 rules_dir: rules
 allow_empty_rules: false
+
+# Optional observer plugins, loaded at startup from a directory beside this file.
+# plugins_dir: plugins
+# metrics_listen: "127.0.0.1:9100"
 rule_reload_interval_seconds: 30
 mode: block
 rules: {}

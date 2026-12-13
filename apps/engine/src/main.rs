@@ -17,6 +17,7 @@ mod modular_proxy;
 mod page_assets;
 mod page_template;
 mod path_policy;
+mod plugins;
 mod postgres;
 mod postgres_rules;
 mod proxy;
@@ -37,6 +38,7 @@ use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use axum::{
     Router,
+    extract::State,
     http::{StatusCode, header},
     response::IntoResponse,
     routing::get,
@@ -147,8 +149,9 @@ async fn serve(
     let database_options = postgres::options(&cfg.postgres)?;
     let crawler = crawler::Verifier::open(&cfg.crawler, redis_state.clone())?;
     let limiter = Arc::new(RateLimiter::new(&cfg.rate_limit, &cfg.skip_paths)?);
+    let loaded_plugins = plugins::load(cfg.plugins_dir.as_deref(), check)?;
     if check {
-        info!(config = ?config_path, "configuration and rules verified");
+        info!(config = ?config_path, "configuration, rules and plugins verified");
         return Ok(());
     }
     let site_tls = site_tls::Runtime::new(&cfg, site_tls_plan)?;
@@ -174,6 +177,7 @@ async fn serve(
         events::Store::open(cfg.log.file.as_deref(), database.clone()).await?;
     let events = Arc::new(events);
     let tunnels = TaskTracker::new();
+    let (plugins, plugin_worker) = plugins::start(loaded_plugins);
     let proxy_timeouts = modular.as_ref().map(|runtime| runtime.timeouts);
     let shared = Arc::new(world::Shared {
         redis_state,
@@ -185,6 +189,7 @@ async fn serve(
         events: events.clone(),
         limiter,
         tunnels: tunnels.clone(),
+        plugins: plugins.clone(),
         modular: modular.as_ref().map(|runtime| world::ModularParts {
             clients: runtime.clients.clone(),
             host: runtime.host.clone(),
@@ -239,6 +244,7 @@ async fn serve(
         let listener = TcpListener::bind(addr).await?;
         let app = Router::new()
             .route("/metrics", get(proxy_metrics))
+            .with_state(plugins)
             .fallback(|| async {
                 (
                     StatusCode::NOT_FOUND,
@@ -326,6 +332,9 @@ async fn serve(
         }
         tunnels.close();
         tunnels.wait().await;
+        if let Some(worker) = plugin_worker {
+            worker.stop().await?;
+        }
         if let Some(task) = reputation_task {
             task.await?;
         }
@@ -372,13 +381,19 @@ async fn serve_stop(module_stop: Option<CancellationToken>) {
     }
 }
 
-async fn proxy_metrics() -> impl IntoResponse {
+async fn proxy_metrics(
+    State(plugins): State<Option<Arc<plugins::Publisher>>>,
+) -> impl IntoResponse {
+    let mut metrics = proxy_metrics::render();
+    if let Some(plugins) = plugins {
+        plugins.render_metrics(&mut metrics);
+    }
     (
         [(
             header::CONTENT_TYPE,
             "text/plain; version=0.0.4; charset=utf-8",
         )],
-        proxy_metrics::render(),
+        metrics,
     )
 }
 
