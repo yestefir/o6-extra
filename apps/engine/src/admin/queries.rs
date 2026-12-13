@@ -1,5 +1,24 @@
 use super::*;
 
+#[derive(Deserialize)]
+pub(super) struct TrafficQuery {
+    minutes: Option<i64>,
+    site: Option<String>,
+}
+
+pub(super) async fn traffic(
+    State(state): State<AdminState>,
+    axum::Extension(principal): axum::Extension<Principal>,
+    axum::extract::Query(query): axum::extract::Query<TrafficQuery>,
+) -> Response {
+    let minutes = query.minutes.unwrap_or(60);
+    if !(1..=60).contains(&minutes) {
+        return api_error(StatusCode::BAD_REQUEST, "minutes must be between 1 and 60");
+    }
+    let site = principal.site().or(query.site.as_deref());
+    private_json(state.events.traffic.snapshot(site, minutes))
+}
+
 pub(super) async fn list_events(
     State(state): State<AdminState>,
     axum::Extension(principal): axum::Extension<Principal>,

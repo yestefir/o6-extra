@@ -1,4 +1,12 @@
 {
+  "trafficMinutes": "Son {n} dakika",
+  "trafficRoute": "Uç nokta",
+  "allRoutes": "Tüm uç noktalar",
+  "trafficWindow": "Zaman aralığı",
+  "trafficFailed": "Trafik verileri yüklenemedi",
+  "trafficScope": "Bu kopya · Dakikadaki istekler · Yanıt başlıklarına kadar geçen süre (ölçüm aralığı sınırları)",
+  "trafficLabels": "Trafik uç noktası önekleri (her satıra bir tane)",
+  "trafficHint": "/catalog gibi herkese açık yolları kullanın. Diğer yollar “other” altında gösterilir.",
   "auditLog": "Denetim kaydı",
   "auditSource": "İmzalı işlemler ve yetki retleri arasından son 500 kayıt",
   "auditWriteErrors": "Bu kopyanın başlatıldığından beri veritabanına yazamadığı kayıtlar",

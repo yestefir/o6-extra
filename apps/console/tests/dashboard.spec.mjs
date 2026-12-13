@@ -68,6 +68,12 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     }
     const routes = {
       '/v1/auth/verify': scope,
+      '/v1/traffic': { minute: 100, latency_ms: [1, 5, 100], sites: {
+        shop: {
+          100: { '/catalog': { requests: 120, client_errors: 4, server_errors: 1, latency: [70, 45, 4, 1] } },
+          85: { other: { requests: 80, client_errors: 1, server_errors: 0, latency: [0, 80, 0, 0] } },
+        },
+      } },
       '/v1/audit': {
         source: 'postgres', write_errors: 0,
         entries: [{ at: 1760000000, actor: 'af8392ababcd9876', role: 'admin', site: null,
@@ -138,6 +144,15 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     expect((await firstOverview).ok()).toBe(true)
     await expect(page.locator('.sidebar-brand')).toContainText('o6-extra')
     await expect(page.getByText('42', { exact: true })).toBeVisible()
+    await expect(page.locator('.traffic-window .summary')).toContainText('120')
+    await page.getByRole('button', { name: 'Traffic', exact: true }).click()
+    await expect(page.locator('.traffic-window .summary')).toContainText('200')
+    await page.getByRole('combobox', { name: 'Endpoint' }).selectOption('/catalog')
+    await expect(page.locator('.traffic-window .summary')).toContainText('120')
+    await expect(page.locator('.traffic-window .summary')).toContainText('p95 ≤ 5 ms')
+    await expect(page.locator('.traffic-window .summary')).toContainText('p99 ≤ 100 ms')
+    await page.getByRole('combobox', { name: 'Time window' }).selectOption('5')
+    await expect(page.locator('.traffic-window .slot')).toHaveCount(5)
 
     await page.getByRole('button', { name: 'False positives' }).click()
     const matches = await page.request.get(base + '/api/matches')
@@ -180,6 +195,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await choose('Verification method', 'interactive')
     await page.getByLabel('Difficulty (bits)').fill('17')
     await page.getByLabel('Event retention (days)').fill('15')
+    await page.getByLabel('Traffic endpoint prefixes').fill('/catalog\n/api/orders')
     await page.getByRole('button', { name: 'Save to draft' }).click()
     await expect(page.getByText('Draft saved. Changes go live when you publish.')).toBeVisible()
     expect(draft.sites[0]).toMatchObject({
@@ -189,6 +205,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
       reputation: { enabled: true, threshold: 12 },
       challenge_profile: { mode: 'interactive', difficulty: 17 },
       event_retention_days: 15,
+      traffic_endpoints: ['/catalog', '/api/orders'],
     })
     await choose('Skip response inspection', 'inherit')
     await choose('sql_injection', '')

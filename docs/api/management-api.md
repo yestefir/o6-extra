@@ -179,6 +179,23 @@ do not roll back the original operation. Check `write_errors` on each
 replica for missed database writes since startup. Invalid signatures and
 successful reads are outside this log.
 
+## Traffic
+
+`GET /v1/traffic?site=shop&minutes=15` returns the receiving replica's most
+recent 1–60 minute buckets (default 60), including the current minute.
+Site credentials are restricted to their site. Each key in `sites` is a site
+name. Within a site the keys are Unix minutes, then configured endpoint
+labels. `minute` is the server's current Unix minute.
+
+The longest matching `traffic_endpoints` prefix wins at a path segment
+boundary. The label `/` matches only the root. Unmatched paths use `other`.
+Counters include `requests`, `client_errors` (4xx), `server_errors` (5xx)
+and a non-cumulative `latency` histogram. Bucket upper bounds in milliseconds
+are in `latency_ms`. The last bucket is unbounded. A request counts when
+response headers are ready, including upstream wait and excluding subsequent
+streaming. Requests that fail site or client identification are excluded.
+The window survives site edits within the same process. A restart resets it.
+
 ## Statistics and runtime
 
 ### `GET /v1/stats`

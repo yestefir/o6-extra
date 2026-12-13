@@ -18,6 +18,7 @@ def check(root, viewer, admin):
     assert root.get("/v1/auth/verify")["role"] == "admin"
     published = root.get("/v1/config")["published"]
     base = published["sites"][0]
+    base["traffic_endpoints"] = ["/", "/catalog", "/catalog/items"]
     other = {**base, "name": "other", "hosts": ["other.test"], "challenge": True}
     root.signed("PUT", "/internal/config/draft", {"sites": [base, other]})
     root.signed("POST", "/internal/config/publish", {"base_revision": published["revision"]})
@@ -54,6 +55,19 @@ def check(root, viewer, admin):
     assert rows[1]["site"] == "test" and rows[1]["status"] == 200
     assert any(row["path"] == "/internal/config/publish" for row in rows)
     assert all(value not in str(rows) for value in [admin.key, admin.secret, "192.0.2.10", "?site="])
+    for path in ("/catalog/items/123?secret=token", "/catalog/item", "/catalogue"):
+        assert exchange(root.proxy, "GET", path, {"Host": "test.test", "User-Agent": "test"})[0] == 403
+    traffic = viewer.get("/v1/traffic?minutes=5")
+    assert list(traffic["sites"]) == ["test"] and "secret" not in str(traffic)
+    buckets = list(traffic["sites"]["test"].values())
+    assert {name for bucket in buckets for name in bucket} == {"/", "/catalog", "/catalog/items", "other"}
+    for bucket in buckets:
+        for row in bucket.values():
+            assert row["requests"] == row["client_errors"] == sum(row["latency"]) == 1
+            assert row["server_errors"] == 0
+    assert set(root.get("/v1/traffic")["sites"]) == {"test", "other"}
+    viewer.signed("GET", "/v1/traffic?site=other", expected=403)
+    root.signed("GET", "/v1/traffic?minutes=61", expected=400)
 
 
 if __name__ == "__main__":

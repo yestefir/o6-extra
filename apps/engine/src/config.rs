@@ -386,6 +386,8 @@ pub struct Site {
     pub reputation: Option<SiteReputation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_retention_days: Option<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub traffic_endpoints: Vec<String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

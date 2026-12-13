@@ -44,6 +44,12 @@ function editList(group: string, key: string, event: Event) {
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
   update(group, key, lines)
 }
+
+function editEndpoints(event: Event) {
+  const text = value(event)
+  editing.value.traffic_endpoints = text
+  emit('change', 'traffic_endpoints', text.split('\n').map(line => line.trim()).filter(Boolean))
+}
 </script>
 
 <template>
@@ -135,6 +141,11 @@ function editList(group: string, key: string, event: Event) {
       </div>
     </details>
 
+    <label>{{ t('trafficLabels') }}
+      <textarea rows="3" :value="editing.traffic_endpoints ?? site.traffic_endpoints?.join('\n') ?? ''"
+        placeholder="/catalog&#10;/api/orders" @input="editEndpoints" @blur="delete editing.traffic_endpoints" />
+      <span>{{ t('trafficHint') }}</span>
+    </label>
     <label>{{ t('eventRetention') }}
       <input type="number" min="1" :value="site.event_retention_days ?? ''"
         :placeholder="t('globalPlaceholder')" @input="emit('change', 'event_retention_days', number($event))" />

@@ -1,4 +1,12 @@
 {
+  "trafficMinutes": "Last {n} minutes",
+  "trafficRoute": "Endpoint",
+  "allRoutes": "All endpoints",
+  "trafficWindow": "Time window",
+  "trafficFailed": "Traffic data is unavailable",
+  "trafficScope": "This replica · Requests per minute · Latency to response headers (bucket bounds)",
+  "trafficLabels": "Traffic endpoint prefixes (one per line)",
+  "trafficHint": "Use public paths such as /catalog. Other paths appear under “other”.",
   "auditLog": "Audit log",
   "auditSource": "Latest 500 signed changes and permission denials",
   "auditWriteErrors": "Database writes missed by this replica since startup",

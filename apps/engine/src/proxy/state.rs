@@ -17,6 +17,7 @@ impl AppState {
         let sites = sites
             .into_iter()
             .map(|site| SiteRuntime {
+                traffic: events.traffic.for_site(&site.name),
                 categories: site.categories(&cfg.rules),
                 paths: cfg.paths.for_site(site.paths.as_ref()),
                 trusted_domains: site

@@ -69,22 +69,24 @@ async fn pipeline(
     let read_seconds = state.read_seconds.unwrap_or(60);
     let read_deadline =
         (read_seconds > 0).then(|| tokio::time::Instant::now() + Duration::from_secs(read_seconds));
+    let started = Instant::now();
     let plugin_event = state
         .plugins
         .as_ref()
-        .map(|plugins| (plugins, request.method().clone(), Instant::now()));
+        .map(|plugins| (plugins, request.method().clone()));
     let exchange = Exchange::identify(state, peer, &mut request).await?;
+    let endpoint = crate::events::traffic::endpoint(
+        &exchange.site.site.traffic_endpoints,
+        request.uri().path(),
+    );
     let result = stages(&exchange, state, request, read_deadline).await;
     let status = match &result {
         Ok(response) | Err(response) => response.status().as_u16(),
     };
-    if let Some((plugins, method, started)) = plugin_event {
-        plugins.response_ready(
-            &exchange.site.site.name,
-            method.as_str(),
-            status,
-            started.elapsed(),
-        );
+    let elapsed = started.elapsed();
+    exchange.site.traffic.record(endpoint, status, elapsed);
+    if let Some((plugins, method)) = plugin_event {
+        plugins.response_ready(&exchange.site.site.name, method.as_str(), status, elapsed);
     }
     exchange.audit.finish(status);
     result

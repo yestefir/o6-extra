@@ -138,6 +138,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/audit", get(audit::list))
         .route("/v1/rate-limit", get(rate_limit))
         .route("/v1/events", get(list_events))
+        .route("/v1/traffic", get(traffic))
         .route("/v1/rules", get(rule_categories))
         .route("/v1/rules/status", get(rule_status))
         .route("/v1/rules/versions", get(rule_changes::versions))

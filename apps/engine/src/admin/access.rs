@@ -56,7 +56,7 @@ impl Principal {
         }
         let admin = *role == SiteRole::SiteAdmin;
         match (method.as_str(), uri.path()) {
-            ("GET", "/v1/auth/verify" | "/v1/events" | "/v1/history") => true,
+            ("GET", "/v1/auth/verify" | "/v1/events" | "/v1/history" | "/v1/traffic") => true,
             ("GET", "/v1/maintenance" | "/v1/challenge/sites" | "/internal/site-bans") => {
                 target.is_some()
             }

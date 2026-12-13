@@ -97,6 +97,21 @@ impl Config {
         let mut names = std::collections::HashSet::new();
         let mut listens = std::collections::HashMap::<String, Vec<&str>>::new();
         for site in &mut self.sites {
+            if site.traffic_endpoints.len() > 32
+                || site.traffic_endpoints.iter().any(|path| {
+                    !path.starts_with('/')
+                        || path.len() > 160
+                        || path.contains(['?', '#'])
+                        || (path.len() > 1 && path.ends_with('/'))
+                        || crate::path_policy::canonical_path(path).is_none()
+                })
+            {
+                return Err(format!(
+                    "site {}: expected up to 32 canonical traffic endpoint prefixes",
+                    site.name
+                )
+                .into());
+            }
             if let Some(days) = site.event_retention_days
                 && (days <= 0 || self.postgres.url.is_empty())
             {

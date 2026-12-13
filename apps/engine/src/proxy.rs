@@ -61,6 +61,7 @@ mod replies;
 use replies::*;
 
 struct SiteRuntime {
+    traffic: Arc<crate::events::traffic::Window>,
     site: Site,
     categories: HashMap<String, bool>,
     paths: InspectionPaths,
