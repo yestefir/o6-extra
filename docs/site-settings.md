@@ -20,6 +20,12 @@ with; new requests use the new ones.
 
 ## What applies at once
 
+Open **Sites → Site policies** in the selected site's editor to change
+inspection paths, IP lists, categories, reputation, the challenge profile
+and event retention. A custom list with no lines clears the inherited list.
+Choose **Global default** to restore inheritance. Save to the draft and
+review the change before publishing.
+
 Everything on a site: `hosts`, `upstream`, `mode`, `allowed_methods`,
 `allowed_paths`, `ws_upstream`, `ws_routes`, body and concurrency limits,
 `identity`, and adding or removing a site that uses an address already served.

@@ -23,6 +23,14 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
   const current = 'a'.repeat(64)
   const previous = 'b'.repeat(64)
   let activated
+  let draft
+  const config = {
+    source: 'file', pending_restart: [], pages: { enabled: false },
+    published: { revision: 1, sites: [
+      { name: 'shop', hosts: ['shop.test'], allowed_methods: ['GET'], upstream: 'http://shop:80',
+        listen: '0.0.0.0:8080', paths: { private: ['^/staff'] }, ip_filter: { allow: ['192.0.2.10'] } },
+    ] },
+  }
   const sample = {
     site: 'shop', rule: 'search-rule', method: 'GET', time: '2026-01-10T12:00:00Z',
     ip: '192.0.2.10', path: '/catalog.v2?q=private', action: 'monitored', status: 200,
@@ -36,6 +44,11 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
   ]
   const waf = createServer(async (request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname
+    if (path === '/internal/config/draft') {
+      let body = ''
+      for await (const chunk of request) body += chunk
+      draft = { ...JSON.parse(body), base_revision: 1, changes: [], page_changes: [] }
+    }
     if (path === '/internal/rules/activate') {
       let body = ''
       for await (const chunk of request) body += chunk
@@ -43,6 +56,10 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     }
     const routes = {
       '/v1/auth/verify': {},
+      '/v1/config': config,
+      '/internal/config/draft': { ...config, draft },
+      '/v1/frameworks': { sites: [] },
+      '/v1/rules': { sql_injection: true, data_leak: false },
       '/v1/stats': { total_requests: degraded ? 43 : 42, mode: 'block' },
       '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok' } },
       '/v1/events': degraded ? { error: 'Events unavailable' } : request.url.endsWith('limit=1000') ? events : [],
@@ -128,7 +145,41 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await expect(page.getByText('Version 8 is active on this replica.')).toBeVisible()
     expect(activated).toEqual({ digest: previous, source: false, base_digest: current, base_version: 7 })
 
-    await page.getByRole('button', { name: 'Protection', exact: true }).click()
+    await page.getByRole('button', { name: 'Sites', exact: true }).click()
+    await page.getByRole('row').filter({ hasText: 'shop.test' }).click()
+    await page.getByRole('button', { name: 'Site policies' }).click()
+    const choose = (name, option) => page.getByRole('combobox', { name, exact: true }).selectOption(option)
+    await choose('Skip response inspection', 'custom')
+    await choose('Blocked IPs and networks', 'custom')
+    await page.getByRole('textbox', { name: 'Blocked IPs and networks' }).fill('192.0.2.0/24\n2001:db8::1')
+    await choose('Block empty User-Agent', 'false')
+    await page.getByText('Rule categories', { exact: true }).click()
+    await choose('sql_injection', 'false')
+    await page.locator('summary').filter({ hasText: 'IP reputation' }).click()
+    await choose('IP reputation', 'isolated')
+    await page.getByLabel('Blocked request threshold').fill('12')
+    await page.getByText('Challenge profile', { exact: true }).click()
+    await choose('Verification method', 'interactive')
+    await page.getByLabel('Difficulty (bits)').fill('17')
+    await page.getByLabel('Event retention (days)').fill('15')
+    await page.getByRole('button', { name: 'Save to draft' }).click()
+    await expect(page.getByText('Draft saved. Changes go live when you publish.')).toBeVisible()
+    expect(draft.sites[0]).toMatchObject({
+      paths: { private: ['^/staff'], no_inspect: [] },
+      rules: { sql_injection: false },
+      ip_filter: { allow: ['192.0.2.10'], block: ['192.0.2.0/24', '2001:db8::1'], block_empty_user_agent: false },
+      reputation: { enabled: true, threshold: 12 },
+      challenge_profile: { mode: 'interactive', difficulty: 17 },
+      event_retention_days: 15,
+    })
+    await choose('Skip response inspection', 'inherit')
+    await choose('sql_injection', '')
+    await page.getByRole('button', { name: 'Save to draft' }).click()
+    await expect(page.getByRole('button', { name: 'Save to draft' })).toHaveCount(0)
+    expect(draft.sites[0].paths).toEqual({ private: ['^/staff'] })
+    expect(draft.sites[0].rules).toBeUndefined()
+
+    await page.getByRole('navigation').getByRole('button', { name: 'Protection', exact: true }).click()
     await page.getByLabel('Direct peer IP').fill('192.0.2.10')
     await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
     await page.getByRole('button', { name: 'Resolve IP' }).click()
