@@ -22,6 +22,7 @@ waf waf.yml           # start
 | `mode` | `block` | `block` or `monitor`; sites can [override it](multi-site.md#observe-a-new-site-first) |
 | `rules_dir` | none | Directory with the [rule files](rules.md) |
 | `playbooks_dir` | none | Directory with [attack playbooks](playbooks.md) (`*.wxs`, sub-folders included); reloaded with the rules |
+| `plugins_dir` | unset | Directory with [Wasm observer plugins](plugins.md), relative to the proxy configuration and scanned at startup |
 | `frameworks_dir` | none | Directory of [framework rules](playbooks.md#frameworks): `<name>/info/info.yml`, `advisories.json` and `playbooks/<CVE>/*.wxs`; reloaded with the rules |
 | `allow_empty_rules` | `false` | Allow a site with no active request or response rule |
 | `rule_reload_interval_seconds` | `30` | Rule file reload interval; `0` disables it |
@@ -142,7 +143,7 @@ part of the declared length.
 Set `sites[].tls.mode` to `http`, `automatic` or `manual` to select how visitors
 connect to an individual site. Sites on a shared listener must all use HTTP or
 all use HTTPS. Automatic and manual HTTPS sites can share an HTTPS listener.
-Webxtra selects the certificate by the requested TLS server name (SNI).
+o6-extra selects the certificate by the requested TLS server name (SNI).
 
 For a manual certificate, specify both PEM paths on the site:
 
@@ -153,7 +154,7 @@ tls:
   key_file: certs/shop/privkey.pem
 ```
 
-These paths refer to files on the Webxtra server and are relative to `waf.yml`
+These paths refer to files on the o6-extra server and are relative to `waf.yml`
 unless absolute. The certificate must cover the site's configured hostnames.
 Leave both paths empty to use the enabled global TLS certificate. Sites without
 a TLS setting inherit the global mode. In the console, the **SSL/TLS** tab shows
@@ -166,7 +167,7 @@ and adding a new listener require a restart.
 
 Set `tls.mode: automatic` on each site that should obtain and renew its own
 certificates. The earlier `automatic_https: true` setting continues to work on
-sites without an explicit `tls` setting. Webxtra requests a certificate for each
+sites without an explicit `tls` setting. o6-extra requests a certificate for each
 explicit DNS name in `hosts`. IP addresses, wildcard names and hostless sites
 cannot use this mode.
 
@@ -187,11 +188,11 @@ acme:
 ```
 
 Point each hostname's DNS records to this server and make public ports 80 and
-443 reachable. Webxtra uses a dedicated HTTP listener for HTTP-01. It answers
+443 reachable. o6-extra uses a dedicated HTTP listener for HTTP-01. It answers
 active validation requests and redirects other GET and HEAD requests for sites
 with a valid certificate to HTTPS. Before issuance, HTTPS for that hostname
 becomes available when the certificate is activated. Keep `state_dir` writable
-by Webxtra, private to its service account and persistent across restarts. A
+by o6-extra, private to its service account and persistent across restarts. A
 relative state directory is resolved beside `waf.yml`.
 
 Use `staging: true` to try the public validation flow before requesting a trusted

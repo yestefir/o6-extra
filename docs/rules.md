@@ -1,7 +1,7 @@
 # Rules
 
 Rules are YAML files in `rules_dir`. Edit the rule sources in
-[`webxtra-rules/rules/commons`](https://github.com/yestefir/webxtra-rules/tree/main/rules/commons).
+[`o6-extra-rules/rules/commons`](https://github.com/yestefir/o6-extra-rules/tree/main/rules/commons).
 The container verifies the pinned, signed rules release during its build and
 installs it at `/opt/waf/rules`. The installed common files are:
 
@@ -44,7 +44,7 @@ blocks streaming responses; see
 
 ## Categories
 
-The rules in webxtra-rules use these categories: `auth_bypass`, `bad_user_agent`, `command_injection`,
+The rules in o6-extra-rules use these categories: `auth_bypass`, `bad_user_agent`, `command_injection`,
 `data_leak`, `deserialization`, `file_upload`, `header_injection`, `ldap_injection`,
 `path_traversal`, `protocol`, `prototype_pollution`, `reconnaissance`,
 `sql_injection`, `ssrf`, `template_injection`, `xss`, `xxe`.

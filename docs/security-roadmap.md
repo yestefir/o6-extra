@@ -1,6 +1,6 @@
 # Security and production roadmap
 
-Webxtra aims to protect web applications against common attacks reliably. Work is
+o6-extra aims to protect web applications against common attacks reliably. Work is
 prioritized by real security impact, measurable evidence and a safe way back.
 
 ## Open work

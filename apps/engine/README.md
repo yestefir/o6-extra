@@ -1,4 +1,4 @@
-# Webxtra WAF engine
+# o6-extra WAF engine
 
 The Rust reverse proxy that inspects and protects HTTP traffic. User
 documentation is in [`docs/`](../../docs/README.md).
@@ -18,7 +18,7 @@ cargo run --locked --release -- waf.yml    # start
 `Dockerfile` builds the container image and verifies the pinned signed rules
 bundle before installing it in `/opt/waf/rules`. Update `rules-bundle/bundle.json`
 and `rules-bundle/bundle.json.sig` together from a
-[webxtra-rules release](https://github.com/yestefir/webxtra-rules/releases).
+[o6-extra-rules release](https://github.com/yestefir/o6-extra-rules/releases).
 The challenge and maintenance pages in `pages/` are
 compiled into the binary and also copied to `/opt/waf/pages`.
 Site-specific topology and service configuration belong to the deployment.
@@ -29,12 +29,12 @@ Site-specific topology and service configuration belong to the deployment.
 |---|---|
 | `src/` | Proxy, inspection, policies, management API and module runtime |
 | `src/bin/` | `waf-core` supervisor and standalone modules |
-| `rules-bundle/` | Signed release artifacts from webxtra-rules |
+| `rules-bundle/` | Signed release artifacts from o6-extra-rules |
 | `pages/` | Built-in challenge and maintenance pages |
 | `modules/`, `config/` | Module manifests and configuration templates |
 | `tests/` | Integration tests and the acceptance Compose setup |
 | `third-party/libinjection/` | Upstream libinjection v4.0.3, pinned as a Git submodule |
-| `vendor/` | SQLx crates with Webxtra’s PostgreSQL connection and TLS patches |
+| `vendor/` | SQLx crates with o6-extra’s PostgreSQL connection and TLS patches |
 | `waf.yml.example` | Example configuration |
 | `waf.compose.yml` | Configuration used by the root Compose setup |
 

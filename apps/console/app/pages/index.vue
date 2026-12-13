@@ -120,7 +120,7 @@ function eventField(event: unknown, field: string) {
   return event && typeof event === 'object' ? (event as Record<string, unknown>)[field] : undefined
 }
 onMounted(() => {
-  const savedTheme = localStorage.getItem('webxtra-theme') ?? localStorage.getItem('o3-theme') ?? localStorage.getItem('waf-console-theme')
+  const savedTheme = localStorage.getItem('o6-extra-theme') ?? localStorage.getItem('webxtra-theme') ?? localStorage.getItem('o3-theme') ?? localStorage.getItem('waf-console-theme')
   darkMode.value = savedTheme === 'dark'
   document.documentElement.classList.toggle('dark-mode', darkMode.value)
   if (authenticated.value) {
@@ -130,7 +130,7 @@ onMounted(() => {
 })
 function toggleTheme() {
   darkMode.value = !darkMode.value
-  localStorage.setItem('webxtra-theme', darkMode.value ? 'dark' : 'light')
+  localStorage.setItem('o6-extra-theme', darkMode.value ? 'dark' : 'light')
   document.documentElement.classList.toggle('dark-mode', darkMode.value)
 }
 onBeforeUnmount(() => {
@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
 <template>
   <main v-if="!authenticated" class="login-shell">
     <section class="login-visual">
-      <div class="brand brand-large"><span class="brand-mark"><img class="brand-symbol" src="/brand/webxtra-mark.svg" alt="" /></span><span>Webxtra<span class="brand-muted">/</span>WAF</span></div>
+      <div class="brand brand-large"><span class="brand-mark"><img class="brand-symbol" src="/brand/o6-extra-mark.svg" alt="" /></span><span>o6-extra<span class="brand-muted">/</span>WAF</span></div>
       <div class="visual-copy">
         <h1>{{ t('visibility') }}<br /><span>{{ t('control') }}</span><br />{{ t('trust') }}</h1>
         <p>{{ t('loginPitch') }}</p>
@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
       <div class="login-art" aria-hidden="true"><div class="login-art-core"><ShieldCheck :size="38" /></div><span></span><i></i><b></b></div>
     </section>
     <section class="login-panel">
-      <div class="login-top"><span class="brand brand-small"><span class="brand-mark"><img class="brand-symbol" src="/brand/webxtra-mark.svg" alt="" /></span>Webxtra<span class="brand-muted">/</span>WAF</span><div class="topbar-actions"><LanguageSelect /><button class="theme-button" :aria-label="darkMode ? t('lightModeAction') : t('darkModeAction')" :title="darkMode ? t('lightMode') : t('darkMode')" @click="toggleTheme"><Sun v-if="darkMode" :size="17"/><Moon v-else :size="17"/></button></div></div>
+      <div class="login-top"><span class="brand brand-small"><span class="brand-mark"><img class="brand-symbol" src="/brand/o6-extra-mark.svg" alt="" /></span>o6-extra<span class="brand-muted">/</span>WAF</span><div class="topbar-actions"><LanguageSelect /><button class="theme-button" :aria-label="darkMode ? t('lightModeAction') : t('darkModeAction')" :title="darkMode ? t('lightMode') : t('darkMode')" @click="toggleTheme"><Sun v-if="darkMode" :size="17"/><Moon v-else :size="17"/></button></div></div>
       <div class="login-card">
         <h2>{{ t('welcomeBack') }}</h2>
         <p class="form-subtitle">{{ t('loginIntro') }}</p>
@@ -163,13 +163,13 @@ onBeforeUnmount(() => {
         </form>
         <div class="credential-note"><LockKeyhole :size="15" /><span>{{ t('credentialNote') }}</span></div>
       </div>
-      <div class="login-footer"><span>Webxtra WAF</span><a href="https://github.com/yestefir/webxtra/issues"><CircleHelp :size="14" /> {{ t('help') }}</a></div>
+      <div class="login-footer"><span>o6-extra WAF</span><a href="https://github.com/yestefir/o6-extra/issues"><CircleHelp :size="14" /> {{ t('help') }}</a></div>
     </section>
   </main>
 
   <main v-else class="app-shell">
     <aside class="sidebar" :class="{ 'sidebar-open': sidebarOpen }">
-      <div class="sidebar-brand"><span class="brand-mark"><img class="brand-symbol" src="/brand/webxtra-mark.svg" alt="" /></span><span>Webxtra<span class="brand-muted">/</span>WAF</span><button :aria-label="t('closeMenu')" class="mobile-close" @click="sidebarOpen = false"><X :size="18" /></button></div>
+      <div class="sidebar-brand"><span class="brand-mark"><img class="brand-symbol" src="/brand/o6-extra-mark.svg" alt="" /></span><span>o6-extra<span class="brand-muted">/</span>WAF</span><button :aria-label="t('closeMenu')" class="mobile-close" @click="sidebarOpen = false"><X :size="18" /></button></div>
       <nav class="side-nav">
         <button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" @click="view = item.id; sidebarOpen = false"><component :is="item.icon" :size="18" /><span>{{ t(item.id) }}</span><span v-if="item.id === 'overview' && !readiness" class="nav-alert"></span></button>
       </nav>
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
     </aside>
     <div v-if="sidebarOpen" class="mobile-backdrop" @click="sidebarOpen = false"></div>
     <section class="main-area">
-      <header class="topbar"><div class="topbar-left"><button :aria-label="t('openMenu')" class="mobile-menu" @click="sidebarOpen = true"><Menu :size="20" /></button><div class="breadcrumbs"><span>Webxtra WAF</span><span class="crumb-slash">/</span><b>{{ pageTitle }}</b></div></div><div class="topbar-actions"><LanguageSelect /><button class="theme-button" :aria-label="darkMode ? t('lightModeAction') : t('darkModeAction')" :title="darkMode ? t('lightMode') : t('darkMode')" @click="toggleTheme"><Sun v-if="darkMode" :size="17"/><Moon v-else :size="17"/></button></div></header>
+      <header class="topbar"><div class="topbar-left"><button :aria-label="t('openMenu')" class="mobile-menu" @click="sidebarOpen = true"><Menu :size="20" /></button><div class="breadcrumbs"><span>o6-extra WAF</span><span class="crumb-slash">/</span><b>{{ pageTitle }}</b></div></div><div class="topbar-actions"><LanguageSelect /><button class="theme-button" :aria-label="darkMode ? t('lightModeAction') : t('darkModeAction')" :title="darkMode ? t('lightMode') : t('darkMode')" @click="toggleTheme"><Sun v-if="darkMode" :size="17"/><Moon v-else :size="17"/></button></div></header>
       <div class="page-content">
         <div class="page-heading"><div><h1>{{ pageTitle }}</h1></div><div class="heading-actions"><span class="updated-label"><Clock3 :size="14" /> {{ lastUpdated?.toLocaleTimeString(formatLocale) ?? '—' }}</span><button class="secondary-button" :disabled="busy" @click="refresh"><RefreshCw :size="15" :class="{ spin: busy }" /> {{ t('refresh') }}</button></div></div>
         <div v-if="error" class="connection-warning"><ShieldAlert :size="17" /><span>{{ translateError(error) }}</span><button @click="refresh">{{ t('retry') }}</button></div>

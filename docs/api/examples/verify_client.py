@@ -1,4 +1,4 @@
-"""Verify the X-WAF-Client header sent by Webxtra WAF (standard library only)."""
+"""Verify the X-WAF-Client header sent by o6-extra WAF (standard library only)."""
 import base64
 import hashlib
 import hmac

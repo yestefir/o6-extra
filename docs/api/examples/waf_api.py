@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Signed client for the Webxtra management API (standard library only).
+"""Signed client for the o6-extra management API (standard library only).
 
 usage: waf_api.py METHOD PATH [JSON_BODY]
 

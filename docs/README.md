@@ -1,4 +1,4 @@
-# Webxtra WAF documentation
+# o6-extra WAF documentation
 
 ## Start here
 
@@ -27,6 +27,7 @@
 |---|---|
 | [Operations](operations.md) | Health, logs, metrics, storage, replicas, troubleshooting |
 | [Modular runtime](modules.md) | Protection stages as separate processes |
+| [Wasm plugins](plugins.md) | Installing and building response observers |
 | [Production acceptance](production-acceptance.md) | Staged rollout checklist and evidence |
 | [Security roadmap](security-roadmap.md) | Open work and known gaps |
 

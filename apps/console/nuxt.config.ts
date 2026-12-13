@@ -8,12 +8,12 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      title: 'Webxtra WAF Console',
+      title: 'o6-extra WAF Console',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'theme-color', content: '#f4f6f8' },
       ],
-      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/brand/webxtra-mark.svg' }],
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/brand/o6-extra-mark.svg' }],
     },
   },
 })

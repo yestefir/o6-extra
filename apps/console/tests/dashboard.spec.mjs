@@ -60,11 +60,16 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     }).toBe(200)
 
     await page.goto(base)
+    await expect(page).toHaveTitle('o6-extra WAF Console')
+    const favicon = page.locator('link[rel="icon"]')
+    await expect(favicon).toHaveAttribute('href', '/brand/o6-extra-mark.svg')
+    expect((await page.request.get(`${base}/brand/o6-extra-mark.svg`)).ok()).toBe(true)
     await page.locator('#access-key').fill(accessKey)
     await page.locator('#secret-key').fill(secretKey)
     const firstOverview = page.waitForResponse(response => new URL(response.url()).pathname === '/api/overview', { timeout: 5000 })
     await page.locator('button[type=submit]').click()
     expect((await firstOverview).ok()).toBe(true)
+    await expect(page.locator('.sidebar-brand')).toContainText('o6-extra')
     await expect(page.getByText('42', { exact: true })).toBeVisible()
 
     degraded = true

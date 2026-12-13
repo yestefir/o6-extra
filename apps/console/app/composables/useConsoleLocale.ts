@@ -30,8 +30,9 @@ export function readConsoleError(reason: unknown) {
 }
 
 export function useConsoleLocale() {
-  const preference = useCookie<string>('webxtra-locale', {
-    default: () => 'en',
+  const legacyPreference = useCookie<string>('webxtra-locale', { readonly: true })
+  const preference = useCookie<string>('o6-extra-locale', {
+    default: () => legacyPreference.value === 'tr' ? 'tr' : 'en',
     maxAge: 60 * 60 * 24 * 365,
     sameSite: 'lax',
     path: '/',

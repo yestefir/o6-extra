@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Webxtra WAF Management API
+  title: o6-extra WAF Management API
   version: 0.1.0-alpha.13
   description: |
-    Management API of Webxtra WAF, served on `data_api.listen`.
+    Management API of o6-extra WAF, served on `data_api.listen`.
 
     Every request is signed with HMAC-SHA256. The signature covers
     `METHOD`, the path and query as sent, `X-WAF-Date`, `X-WAF-Nonce` and

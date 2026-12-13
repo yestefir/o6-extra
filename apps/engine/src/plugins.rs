@@ -25,8 +25,8 @@ use metrics::{Metrics, PluginMetrics, valid_counter_name};
 
 bindgen!({ path: "wit", world: "observer" });
 
-use exports::webxtra::plugins::handler::ResponseEvent;
-use webxtra::plugins::metrics::Host;
+use exports::o6_extra::plugins::handler::ResponseEvent;
+use o6_extra::plugins::metrics::Host;
 
 const MAX_PLUGINS: usize = 16;
 const MAX_COMPONENT_BYTES: u64 = 2 * 1024 * 1024;
@@ -260,7 +260,7 @@ impl Plugin {
     fn observe(&mut self, event: &ResponseEvent) -> bool {
         let result = self.store.set_fuel(FUEL_PER_EVENT).and_then(|()| {
             self.observer
-                .webxtra_plugins_handler()
+                .o6_extra_plugins_handler()
                 .call_on_response_ready(&mut self.store, event)
         });
         match result {

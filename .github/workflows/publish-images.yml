@@ -16,11 +16,11 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [webxtra, webxtra-console]
+        image: [o6-extra, o6-extra-console]
         arch: [amd64, arm64]
         include:
-          - { image: webxtra, context: ./apps/engine }
-          - { image: webxtra-console, context: ./apps/console }
+          - { image: o6-extra, context: ./apps/engine }
+          - { image: o6-extra-console, context: ./apps/console }
           - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
@@ -42,6 +42,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           platforms: linux/${{ matrix.arch }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           outputs: type=image,name=ghcr.io/yestefir/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
@@ -65,7 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        image: [webxtra, webxtra-console]
+        image: [o6-extra, o6-extra-console]
     steps:
       - uses: actions/download-artifact@v4
         with:

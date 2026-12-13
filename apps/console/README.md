@@ -1,7 +1,7 @@
-# Webxtra WAF Console
+# o6-extra WAF Console
 
 <p align="center">
-  <img src="public/brand/webxtra.svg" alt="Webxtra WAF" width="360">
+  <img src="public/brand/o6-extra.svg" alt="o6-extra" width="360">
 </p>
 
 Server-rendered management UI built with Vue 3 and Nuxt.
@@ -66,4 +66,4 @@ node --env-file=.env .output/server/index.mjs
 
 Use [Sites](../../docs/site-settings.md) to manage site drafts and publish changes. Global WAF settings live in the configuration file.
 
-Webxtra uses a geometric W and X mark in the console and favicon.
+The console and favicon use the o6 mark in a diamond.

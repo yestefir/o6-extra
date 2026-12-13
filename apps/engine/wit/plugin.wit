@@ -1,4 +1,4 @@
-package webxtra:plugins@1.0.0;
+package o6-extra:plugins@1.0.0;
 
 interface metrics {
     /// Queue one increment for the current site. Names use lowercase ASCII

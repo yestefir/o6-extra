@@ -1,10 +1,10 @@
-# Webxtra WAF
+# o6-extra
 
 <p align="center">
-  <img src="apps/console/public/brand/webxtra.svg" alt="Webxtra WAF" width="360">
+  <img src="apps/console/public/brand/o6-extra.svg" alt="o6-extra" width="360">
 </p>
 
-Webxtra is a web application firewall written in Rust. It runs as a reverse
+o6-extra is a web application firewall written in Rust. It runs as a reverse
 proxy in front of your application, inspects requests and responses, limits
 abuse, and can require a browser challenge before traffic reaches your servers.
 
@@ -26,7 +26,7 @@ abuse, and can require a browser challenge before traffic reaches your servers.
 ## Quick start
 
 You need Docker with Docker Compose. Clone the repository with
-`git clone --recurse-submodules https://github.com/yestefir/webxtra.git` and run
+`git clone --recurse-submodules https://github.com/yestefir/o6-extra.git` and run
 the setup script. To protect your own application, set `WAF_UPSTREAM_URL` in the
 environment before the first run, or edit it in `.env` and run the script again.
 
@@ -73,6 +73,7 @@ Ports are bound to loopback by default. Read
 | [Client policies](docs/client-policies.md) | IP lists, reputation, crawlers, GeoIP, identity, maintenance |
 | [Operations](docs/operations.md) | Health checks, logs, metrics, storage, replicas, upgrades |
 | [Modular runtime](docs/modules.md) | Running protection stages as separate processes |
+| [Wasm plugins](docs/plugins.md) | Installing and building response observers |
 | [API documentation](docs/api/README.md) | Management API, proxy behaviour, upstream integration |
 
 ## Repository layout
@@ -88,5 +89,5 @@ GitHub Actions workflows live in `.github/`.
 
 ## License
 
-Webxtra WAF is licensed under the [MIT License](LICENSE). Third-party
+o6-extra WAF is licensed under the [MIT License](LICENSE). Third-party
 components retain their respective licenses.

@@ -95,7 +95,7 @@ The decompressor's working memory counts against the inspection memory quota.
 
 The engine ships no framework-specific checks. Protection for a framework such
 as Next.js is data: YAML rules and `.wxs` [playbooks](playbooks.md) kept in the
-[webxtra-rules](https://github.com/yestefir/webxtra-rules) repository, one
+[o6-extra-rules](https://github.com/yestefir/o6-extra-rules) repository, one
 folder per framework, each with a `protections.yaml` that lists the advisories
 it covers and the ones it does not.
 
@@ -109,7 +109,7 @@ Put plain playbooks in `playbooks_dir` and framework folders in `frameworks_dir`
 ### Updating rules
 
 Rules are also released, signed, from
-[webxtra-rules](https://github.com/yestefir/webxtra-rules). Install or update
+[o6-extra-rules](https://github.com/yestefir/o6-extra-rules). Install or update
 them into a directory used for nothing else, then point `rules_dir` at it:
 
 ```sh

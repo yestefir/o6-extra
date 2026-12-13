@@ -1,7 +1,7 @@
 # Attack playbooks
 
 A rule matches one request. A playbook describes an attack the way an attacker
-carries it out: as ordered **stages**. Webxtra follows every visitor through
+carries it out: as ordered **stages**. o6-extra follows every visitor through
 the stages and acts when the attack advances, not only when a single request
 looks bad.
 
@@ -17,7 +17,7 @@ The directory is reloaded every `rule_reload_interval_seconds`. A script with
 an error is reported in the log and the playbooks already loaded stay in use.
 A visitor's progress survives a reload for every playbook whose stage names and
 `after` links did not change. The sources live in the
-[webxtra-rules](https://github.com/yestefir/webxtra-rules) repository. Its build
+[o6-extra-rules](https://github.com/yestefir/o6-extra-rules) repository. Its build
 places the common credential-abuse playbooks in their framework's directory.
 
 ## Frameworks
@@ -134,7 +134,7 @@ Errors name the line and column.
 
 ```
 waf-playbook check playbooks/
-waf-playbook try ../webxtra-rules/rules/nextjs/playbooks/react2shell.wxs \
+waf-playbook try ../o6-extra-rules/rules/nextjs/playbooks/react2shell.wxs \
     POST /app -H "next-action: x" -H "content-type: text/x-component" \
     --body '{"_formData":{}}' --then GET /
 ```
@@ -144,7 +144,7 @@ score change and verdict. It exits 1 when a request would be denied.
 
 ## Example: React2Shell
 
-`react2shell.wxs` (in webxtra-rules, `rules/nextjs/playbooks/`) follows CVE-2025-55182: a probe with a made-up server-function
+`react2shell.wxs` (in o6-extra-rules, `rules/nextjs/playbooks/`) follows CVE-2025-55182: a probe with a made-up server-function
 id, Flight-protocol markers in the body, code-execution primitives and a shell
 command, plus a one-request shortcut for forged chunks and a scan for sensitive
 files after a probe. It reads the request, not the application version, so it

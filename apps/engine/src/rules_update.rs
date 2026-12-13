@@ -14,8 +14,8 @@ use tokio::time::MissedTickBehavior;
 use tracing::{info, warn};
 use waf::rules::{Files, RuleSet};
 
-const RELEASES: &str = "https://github.com/yestefir/webxtra-rules/releases";
-const RELEASE_API: &str = "https://api.github.com/repos/yestefir/webxtra-rules/releases";
+const RELEASES: &str = "https://github.com/yestefir/o6-extra-rules/releases";
+const RELEASE_API: &str = "https://api.github.com/repos/yestefir/o6-extra-rules/releases";
 /// Public half of the key that signs releases of the rule repository.
 const PUBLIC_KEY: &str = "l1YYX2yy58tjJ0n7EwVMu49FdJ19nPRRZQXKrMZavZA=";
 const BUNDLE: &str = "bundle.json";
@@ -191,7 +191,7 @@ async fn fetch(key: &[u8], hot: bool) -> Result<Bundle, Failure> {
     let client = reqwest::Client::builder()
         .https_only(true)
         .timeout(Duration::from_secs(30))
-        .user_agent("webxtra-waf")
+        .user_agent("o6-extra-waf")
         .build()?;
     let (base, expected) = if hot {
         let version = latest_hot_channel_version(&client).await?;

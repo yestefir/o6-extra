@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Signed client for the Webxtra management API (Node.js 18 or newer, no dependencies).
+// Signed client for the o6-extra management API (Node.js 18 or newer, no dependencies).
 //
 // usage: node waf-api.mjs METHOD PATH [JSON_BODY]
 // Environment: WAF_ACCESS_KEY, WAF_SECRET_KEY, WAF_API_URL (default http://127.0.0.1:9090).

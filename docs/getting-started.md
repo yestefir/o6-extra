@@ -4,7 +4,7 @@
 
 Requirements: Docker with Docker Compose, and an HTTP application to protect.
 
-1. Run `git clone --recurse-submodules https://github.com/yestefir/webxtra.git`.
+1. Run `git clone --recurse-submodules https://github.com/yestefir/o6-extra.git`.
    In an existing checkout, run `git submodule update --init` from the repository root.
 2. Run `.\scripts\up.ps1` (Windows) or `./scripts/up.sh` (Linux and macOS).
    The script creates `.env` from `.env.example`, generates missing keys, builds
@@ -24,7 +24,15 @@ The setup script reads these `.env` values:
 | `WAF_ACCESS_KEY` | generated | Management API access key |
 | `WAF_SECRET_KEY` | generated | Management API secret key |
 | `NUXT_SESSION_PASSWORD` | generated | Encrypts the console session cookie |
-| `WEBXTRA_VERSION` | `0.1.0-alpha.13` | Image tag |
+| `O6_EXTRA_VERSION` | `0.1.0-alpha.13` | Image tag |
+
+The setup scripts build the `ghcr.io/yestefir/o6-extra` and
+`ghcr.io/yestefir/o6-extra-console` images from the checkout. For an existing
+installation, reuse its `.env` file. The scripts read the legacy
+`WEBXTRA_VERSION` setting and keep the `webxtra` Compose project when that
+setting is present, so the stack reuses its existing data volume. If you
+manage Compose directly, set `COMPOSE_PROJECT_NAME=webxtra` in `.env` before
+upgrading an installation that used that project name.
 
 Keep `.env` private. Git ignores it.
 

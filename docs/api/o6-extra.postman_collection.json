@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Webxtra WAF Management API",
-    "description": "Signed requests for the Webxtra WAF management API. Set base_url, access_key and secret_key. The Write folder changes state; run it only against a test installation.",
+    "name": "o6-extra WAF Management API",
+    "description": "Signed requests for the o6-extra WAF management API. Set base_url, access_key and secret_key. The Write folder changes state; run it only against a test installation.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -10,7 +10,7 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Signs every request for the Webxtra management API.",
+          "// Signs every request for the o6-extra management API.",
           "const CryptoJS = require('crypto-js');",
           "const accessKey = pm.variables.get('access_key');",
           "const secretKey = pm.variables.get('secret_key');",

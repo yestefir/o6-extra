@@ -1,6 +1,6 @@
 # API documentation
 
-Webxtra exposes three interfaces:
+o6-extra exposes three interfaces:
 
 | Interface | Listener | Authentication | Document |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Tooling:
 | File | Purpose |
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | OpenAPI 3.1 description of the management API |
-| [`webxtra.postman_collection.json`](webxtra.postman_collection.json) | Postman collection that signs requests |
+| [`o6-extra.postman_collection.json`](o6-extra.postman_collection.json) | Postman collection that signs requests |
 | [`examples/waf_api.py`](examples/waf_api.py) | Python client (standard library) |
 | [`examples/waf-api.mjs`](examples/waf-api.mjs) | Node.js client (no dependencies) |
 | [`examples/verify_client.py`](examples/verify_client.py) | Verify `X-WAF-Client` in your application |
@@ -113,7 +113,7 @@ node docs/api/examples/waf-api.mjs GET '/v1/events?limit=5'
 
 ### Postman
 
-1. Import `webxtra.postman_collection.json`.
+1. Import `o6-extra.postman_collection.json`.
 2. Set the collection variables `base_url`, `access_key` and `secret_key`. Keep
    the secret as a *current value* or vault secret so it is not synced or
    exported.
@@ -122,7 +122,7 @@ node docs/api/examples/waf-api.mjs GET '/v1/events?limit=5'
 With the Postman CLI:
 
 ```sh
-postman collection run docs/api/webxtra.postman_collection.json \
+postman collection run docs/api/o6-extra.postman_collection.json \
   --env-var base_url=http://127.0.0.1:9090 \
   --env-var access_key="$WAF_ACCESS_KEY" \
   --env-var secret_key="$WAF_SECRET_KEY" \
