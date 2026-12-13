@@ -226,6 +226,7 @@ HTTP/2 and HTTP/1.1; WebSocket tunnels use the HTTP/1.1 upgrade.
 | `data_api.listen` | `127.0.0.1:9090` | A non-loopback address requires TLS; it must not overlap a site listener |
 | `data_api.access_key` | | 16 to 128 characters: letters, digits, `_`, `-` |
 | `data_api.secret_key` | | 32 to 256 characters without whitespace |
+| `data_api.site_keys` | `[]` | [Viewer and site administrator keys](api/management-api.md#site-access) on the built-in listener |
 
 ## Logging
 

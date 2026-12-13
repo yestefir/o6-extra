@@ -33,6 +33,11 @@ class LocalWaf:
     def get(self, path):
         return self.signed("GET", path)
 
+    def as_account(self, account):
+        client = LocalWaf(self.proxy, self.admin)
+        client.key, client.secret = account["access_key"], account["secret_key"]
+        return client
+
     def signed(self, method, path, data=None, *, expected=200):
         stamp, nonce = str(int(time.time())), secrets.token_hex(16)
         body = json.dumps(data).encode() if data is not None else None
@@ -50,7 +55,7 @@ class LocalWaf:
 
 
 @contextmanager
-def running_waf(binary, rules, origin, *, mode, reload_seconds=0, **options):
+def running_waf(binary, rules, origin, *, mode, reload_seconds=0, site_keys=None, **options):
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as proxy, socket.socket() as admin:
             for sock in (proxy, admin):
@@ -65,6 +70,7 @@ def running_waf(binary, rules, origin, *, mode, reload_seconds=0, **options):
             "rules_dir": str(Path(rules).resolve()),
             "rule_reload_interval_seconds": reload_seconds,
             "data_api": {"enabled": True, "listen": f"127.0.0.1:{waf.admin}",
+                         **({"site_keys": site_keys} if site_keys else {}),
                          "access_key": waf.key, "secret_key": waf.secret},
         }))
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("WAF_")}

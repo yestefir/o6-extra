@@ -36,6 +36,8 @@ use crate::{
 mod auth;
 pub(crate) use auth::callback_options;
 use auth::*;
+mod access;
+use access::Principal;
 mod status;
 use status::*;
 mod queries;
@@ -52,8 +54,7 @@ pub type ReplayNonces = Arc<Mutex<HashMap<String, Instant>>>;
 #[derive(Clone)]
 struct AdminState {
     client_ips: Arc<waf::client_ip::Resolver>,
-    access_key: String,
-    signing_key: Arc<hmac::Key>,
+    accounts: Arc<HashMap<String, access::Account>>,
     replay_nonces: ReplayNonces,
     signed_body_limit: usize,
     request_body_timeout: Duration,
@@ -109,11 +110,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
             &cfg.trusted_proxies,
             &cfg.cloudflare_proxies,
         )),
-        access_key: cfg.data_api.access_key.clone(),
-        signing_key: Arc::new(hmac::Key::new(
-            hmac::HMAC_SHA256,
-            cfg.data_api.secret_key.as_bytes(),
-        )),
+        accounts: Arc::new(access::accounts(&cfg.data_api)),
         replay_nonces: services.replay_nonces,
         signed_body_limit: cfg.limits.max_body_bytes.min(usize::MAX as u64) as usize,
         request_body_timeout: Duration::from_secs(cfg.timeouts.request_body_seconds.max(1)),

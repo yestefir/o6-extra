@@ -25,6 +25,7 @@ pub(super) async fn defense_status(State(state): State<AdminState>) -> Response 
 
 pub(super) async fn challenge_sites(
     State(state): State<AdminState>,
+    axum::Extension(principal): axum::Extension<Principal>,
     RawQuery(query): RawQuery,
 ) -> Response {
     let Some(challenge) = &state.challenge else {
@@ -42,7 +43,12 @@ pub(super) async fn challenge_sites(
         return api_error(StatusCode::BAD_REQUEST, "invalid challenge sites");
     }
     match challenge.site_states(&sites).await {
-        Ok(sites) => private_json(serde_json::json!({"sites":sites})),
+        Ok(mut sites) => {
+            if let Some(site) = principal.site() {
+                sites.retain(|name, _| name == site);
+            }
+            private_json(serde_json::json!({"sites":sites}))
+        }
         Err(_) => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "challenge sites unavailable",

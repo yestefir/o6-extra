@@ -117,9 +117,50 @@ A check is `ok`, `disabled`, `degraded`, `unavailable` or, for rules,
   "authenticated": true,
   "api_version": "v1",
   "access_key_id": "<access key>",
-  "permissions": ["data.read", "bans.write"]
+  "role": "admin",
+  "site": null,
+  "permissions": ["data.read", "bans.write", "sites.write", "rules.write"]
 }
 ```
+
+### Site access
+
+The primary key remains the global administrator. On the built-in management
+listener, give each additional credential one site and a role. Use a separate
+random secret for every credential. Keep secrets outside version control.
+
+```yaml
+data_api:
+  enabled: true
+  access_key: "${WAF_ACCESS_KEY}"
+  secret_key: "${WAF_SECRET_KEY}"
+  site_keys:
+    - site: shop
+      role: viewer
+      access_key: "${SHOP_VIEWER_KEY}"
+      secret_key: "${SHOP_VIEWER_SECRET}"
+    - site: shop
+      role: site_admin
+      access_key: "${SHOP_ADMIN_KEY}"
+      secret_key: "${SHOP_ADMIN_SECRET}"
+```
+
+Use an existing site with a lowercase challenge site ID. Remove its key
+assignments before removing or renaming the site. Restart all replicas when
+changing credentials. The signature format stays the same. Verification
+reports the key's own `role` and `site`.
+
+| Operation | viewer | site_admin |
+|---|---|---|
+| Read own events and history, including Ray searches | Yes | Yes |
+| Read own maintenance, challenge and isolated bans | Yes | Yes |
+| Change own maintenance and challenge switches | No | Yes |
+| Add or remove isolated bans for own site | No | Yes |
+| Global data, configuration, rule changes and other sites | No | No |
+
+The server supplies the site for event and history queries when omitted.
+For other reads and the site ban endpoints include `?site=shop`. Use the
+body's `site` field for switch updates. Out-of-scope requests return 403.
 
 ## Statistics and runtime
 

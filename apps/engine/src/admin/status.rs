@@ -53,12 +53,27 @@ impl CachedReadiness {
     }
 }
 
-pub(super) async fn auth_verify(State(state): State<AdminState>) -> Response {
+pub(super) async fn auth_verify(
+    axum::Extension(principal): axum::Extension<Principal>,
+) -> Response {
+    let (role, permissions): (&str, &[&str]) = match &principal.scope {
+        None => (
+            "admin",
+            &["data.read", "bans.write", "sites.write", "rules.write"],
+        ),
+        Some((_, crate::config::SiteRole::Viewer)) => ("viewer", &["data.read"]),
+        Some((_, crate::config::SiteRole::SiteAdmin)) => (
+            "site_admin",
+            &["data.read", "site_bans.write", "switches.write"],
+        ),
+    };
     private_json(serde_json::json!({
         "authenticated": true,
         "api_version": "v1",
-        "access_key_id": state.access_key,
-        "permissions": ["data.read", "bans.write"],
+        "access_key_id": principal.key_id,
+        "role": role,
+        "site": principal.site(),
+        "permissions": permissions,
     }))
 }
 

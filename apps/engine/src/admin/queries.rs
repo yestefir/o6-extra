@@ -2,27 +2,33 @@ use super::*;
 
 pub(super) async fn list_events(
     State(state): State<AdminState>,
+    axum::Extension(principal): axum::Extension<Principal>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    query_events(&state, query.as_deref(), false).await
+    query_events(&state, &principal, query.as_deref(), false).await
 }
 
 pub(super) async fn history(
     State(state): State<AdminState>,
+    axum::Extension(principal): axum::Extension<Principal>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    query_events(&state, query.as_deref(), true).await
+    query_events(&state, &principal, query.as_deref(), true).await
 }
 
 pub(super) async fn query_events(
     state: &AdminState,
+    principal: &Principal,
     query: Option<&str>,
     history: bool,
 ) -> Response {
-    let filter = match event_filter(query.unwrap_or_default()) {
+    let mut filter = match event_filter(query.unwrap_or_default()) {
         Ok(filter) => filter,
         Err(error) => return api_error(StatusCode::BAD_REQUEST, error),
     };
+    if let Some(site) = principal.site() {
+        filter.site = site.to_owned();
+    }
     match state.events.database.as_deref() {
         Some(database) => match database.history(&filter).await {
             Ok(events) => private_json(events),

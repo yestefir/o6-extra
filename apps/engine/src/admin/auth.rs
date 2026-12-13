@@ -5,10 +5,15 @@ pub(crate) fn callback_options(cfg: &Config) -> Result<Option<IdentityCallback>,
         let callback = std::env::var("WAF_CALLBACK_TOKEN")
             .ok()
             .filter(|token| !token.is_empty());
-        if callback
-            .as_deref()
-            .is_some_and(|token| !valid_admin_token(token) || token == cfg.data_api.secret_key)
-        {
+        if callback.as_deref().is_some_and(|token| {
+            !valid_admin_token(token)
+                || token == cfg.data_api.secret_key
+                || cfg
+                    .data_api
+                    .site_keys
+                    .iter()
+                    .any(|key| key.secret_key == token)
+        }) {
             return Err("WAF_CALLBACK_TOKEN must be a separate token of at least 32 bytes");
         }
     }
@@ -65,7 +70,10 @@ pub(super) async fn verify_signature(
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
     let (access_key, signature) = (access_key.to_owned(), signature.to_owned());
-    if access_key != state.access_key || !valid_hex(&signature, 64) {
+    let Some(account) = state.accounts.get(&access_key) else {
+        return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    if !valid_hex(&signature, 64) {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     let Some(date) = single_header(headers, "x-waf-date")
@@ -95,7 +103,7 @@ pub(super) async fn verify_signature(
     else {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     let body = match tokio::time::timeout(
         state.request_body_timeout,
         to_bytes(body, state.signed_body_limit),
@@ -137,7 +145,7 @@ pub(super) async fn verify_signature(
     let Some(signature_bytes) = decode_hex(&signature) else {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
-    if hmac::verify(&state.signing_key, canonical.as_bytes(), &signature_bytes).is_err() {
+    if hmac::verify(&account.signing_key, canonical.as_bytes(), &signature_bytes).is_err() {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     match claim_nonce(state, &access_key, &nonce).await {
@@ -150,6 +158,10 @@ pub(super) async fn verify_signature(
             ));
         }
     }
+    if !account.principal.permits(&parts.method, &parts.uri, &body) {
+        return Err(api_error(StatusCode::FORBIDDEN, "outside site permissions"));
+    }
+    parts.extensions.insert(account.principal.clone());
     Ok(Request::from_parts(parts, Body::from(body)))
 }
 

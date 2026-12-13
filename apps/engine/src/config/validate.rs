@@ -238,6 +238,11 @@ impl Config {
             }
         }
         if let Some(admin) = self.data_api.address()? {
+            if self.data_api.site_keys.iter().any(|entry| {
+                !names.contains(&entry.site) || !crate::challenge::valid_site_id(&entry.site)
+            }) {
+                return Err("data_api.site_keys requires an existing lowercase site ID".into());
+            }
             if !admin.ip().is_loopback() && !self.tls.enabled {
                 return Err("data_api.listen requires TLS when bound outside loopback".into());
             }
