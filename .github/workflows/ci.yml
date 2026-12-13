@@ -80,6 +80,8 @@ jobs:
         run: python ../../scripts/test_site_policies.py target/debug/waf target/acceptance-rules
       - name: Check site permissions at the management API
         run: python ../../scripts/test_site_access.py target/debug/waf target/acceptance-rules
+      - name: Exercise schema upgrade, transaction rollback and dump recovery
+        run: python ../../scripts/test_migrations.py target/debug/waf target/acceptance-rules ${{ job.services.postgres.id }}
       - name: Verify shared and per-site reputation policies
         env:
           WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres

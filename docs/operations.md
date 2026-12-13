@@ -98,12 +98,35 @@ get `timeouts.shutdown_seconds` to finish.
 
 ## Upgrading
 
-1. Back up the configuration and database, and keep the previous image tag.
-2. Run `waf --check` with the new version.
-3. Upgrade and wait for `/__waf/ready`.
-4. With PostgreSQL, check `source_changed` in `/v1/rules/status`; see
-   [rule versions](rules.md#rule-versions-with-postgresql).
-5. Roll back the image and its configuration together if needed.
+1. Save the running image digest, configuration, rule files and plugins.
+   Take a PostgreSQL backup and rehearse restoring it into an empty database.
+   Record the current `waf_rust_migrations` versions and the active rule digest.
+2. Run `waf --check waf.yml` with the candidate image and the intended mounts.
+   Test startup against a separate restored copy to exercise migrations.
+3. Upgrade one replica first. Wait for `/__waf/ready`, check logs and verify
+   the signed `/v1/migrations` response and the Rust migration records.
+   Check `source_changed` in `/v1/rules/status` and compare active digests
+   across replicas. See [rule versions](rules.md#rule-versions-with-postgresql).
+4. Check representative requests in monitor mode before expanding the rollout.
+   Keep site-specific policies disabled until all writers support them.
+5. To roll back, drain new replicas and restore the previous image, settings
+   and plugins together. Each migration commits separately. If the old version
+   cannot use the upgraded schema, stop writers, preserve the newer data,
+   restore the pre-upgrade backup into a separate database and point the old
+   replicas at it. Reconcile writes since the backup before resuming traffic.
+   Verify readiness, rule digest, events and aggregates again.
+
+CI exercises migrations 1–9 through 11 using a failed index creation, restart,
+dump recovery and a second upgrade. To repeat it from `apps/engine`, use a
+disposable PostgreSQL 16 Docker service with the CI user and password, its
+5432 port published on loopback and an installed test rule set.
+
+```sh
+python ../../scripts/test_migrations.py target/debug/waf target/acceptance-rules "$POSTGRES_CONTAINER"
+```
+
+The test creates two randomly named databases and drops them on exit. It
+requires a test superuser to install the temporary failure trigger.
 
 ## Troubleshooting
 
