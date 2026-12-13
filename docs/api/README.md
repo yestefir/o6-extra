@@ -127,8 +127,17 @@ postman collection run docs/api/o6-extra.postman_collection.json \
   --env-var base_url=http://127.0.0.1:9090 \
   --env-var access_key="$WAF_ACCESS_KEY" \
   --env-var secret_key="$WAF_SECRET_KEY" \
-  --folder "Read"
+  -i "Read"
 ```
 
-The `Write` folder changes state (bans, maintenance, challenge settings,
-identity links). Run it only against a test installation.
+Run individual folders against a test installation. `Write`, `Rule publication`
+and `Isolated site bans` can change state. Site bans require an isolated site
+reputation policy. Set `site` to an existing site before running `Diagnostics`.
+
+To test [rule publication](management-api.md#review-and-activate-rules),
+copy `digest` and `version` from **Rule versions** into `base_digest` and
+`base_version`. Set `candidate_digest` to `source_digest` for local files.
+For a rollback choose a retained digest and set `source` to false in both
+requests. Run `Rule review`, inspect the diff, then set `confirm_activation`
+to the reviewed candidate digest for the single publication request.
+Clear the confirmation afterwards.

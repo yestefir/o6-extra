@@ -38,6 +38,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/migrations`](#statistics-and-runtime) | Database migrations |
 | [`GET /v1/events`](#events) | Recent events |
 | [`GET /v1/history`](#events) | Event history |
+| [`GET /v1/traffic`](#traffic) | Per-site and endpoint traffic on this replica |
 | [`GET /v1/top-ips`](#events) | Most active offending addresses |
 | [`GET /v1/rules`](#rules) | Category switches |
 | [`GET /v1/rules/status`](#rules) | Loaded rule version |
@@ -50,6 +51,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/audit`](#management-audit) | Recent management requests, global administrator only |
 | [`POST /v1/bans`](#bans) | Ban an address |
 | [`DELETE /v1/bans`](#bans) | Remove a ban |
+| [`GET, POST, DELETE /internal/site-bans`](#site-bans) | Manage isolated site bans |
 | [`GET /v1/challenge`](#challenge) | Challenge statistics |
 | [`GET /v1/challenge/sites`](#challenge) | Per-site challenge state |
 | [`PUT /internal/challenge/sites`](#challenge) | Switch a site |
@@ -155,6 +157,7 @@ reports the key's own `role` and `site`.
 | Operation | viewer | site_admin |
 |---|---|---|
 | Read own events and history, including Ray searches | Yes | Yes |
+| Read own traffic buckets | Yes | Yes |
 | Read own maintenance, challenge and isolated bans | Yes | Yes |
 | Change own maintenance and challenge switches | No | Yes |
 | Add or remove isolated bans for own site | No | Yes |
