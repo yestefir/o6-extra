@@ -147,6 +147,10 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/history", get(history))
         .route("/v1/top-ips", get(top_ips))
         .route("/v1/bans", get(list_bans).post(add_ban).delete(remove_ban))
+        .route(
+            "/internal/site-bans",
+            get(site_bans).post(site_bans).delete(site_bans),
+        )
         .route("/v1/stats", get(stats))
         .route("/v1/maintenance", get(maintenance_state))
         .route("/v1/challenge", get(challenge_status))

@@ -97,6 +97,20 @@ impl Config {
         let mut names = std::collections::HashSet::new();
         let mut listens = std::collections::HashMap::<String, Vec<&str>>::new();
         for site in &mut self.sites {
+            if let Some(settings) = &site.reputation {
+                let policy = settings.effective(&self.reputation);
+                if (policy.enabled && !self.reputation.enabled)
+                    || !(1..=8760).contains(&policy.window_hours)
+                    || policy.threshold < 1
+                    || !(0..=8760).contains(&policy.ban_hours)
+                {
+                    return Err(format!(
+                        "site {}: invalid reputation settings or global reputation disabled",
+                        site.name
+                    )
+                    .into());
+                }
+            }
             if site.name.is_empty() || !names.insert(site.name.clone()) || site.listen.is_empty() {
                 return Err("unique site names and listen addresses required".into());
             }

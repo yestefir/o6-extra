@@ -12,6 +12,7 @@ use tokio::{
 use crate::{config::Reputation, events, postgres::Database};
 
 pub mod rpc;
+mod sites;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const BAN_CHECK_TIMEOUT: Duration = Duration::from_secs(1);
@@ -33,13 +34,14 @@ pub struct Ban {
 #[derive(Clone)]
 pub enum Admin {
     Local(Arc<Store>),
+    Site(Arc<Store>, String),
     Module(Arc<rpc::Peer>),
 }
 
 impl Admin {
     pub async fn ready(&self) -> bool {
         match self {
-            Self::Local(store) => store.ready().await,
+            Self::Local(store) | Self::Site(store, _) => store.ready().await,
             Self::Module(peer) => peer.ready().await,
         }
     }
@@ -47,6 +49,7 @@ impl Admin {
     pub async fn list(&self) -> Option<Vec<Ban>> {
         match self {
             Self::Local(store) => store.list().await.ok(),
+            Self::Site(store, site) => store.site_bans(site).await.ok(),
             Self::Module(peer) => peer.list().await.ok(),
         }
     }
@@ -54,6 +57,7 @@ impl Admin {
     pub async fn add(&self, ip: IpAddr, reason: &str, hours: i32) -> bool {
         match self {
             Self::Local(store) => store.add(ip, reason, hours).await.is_ok(),
+            Self::Site(store, site) => store.add_site_ban(site, ip, reason, hours).await.is_ok(),
             Self::Module(peer) => peer.add(ip, reason, hours).await.is_ok(),
         }
     }
@@ -61,6 +65,7 @@ impl Admin {
     pub async fn remove(&self, ip: IpAddr) -> bool {
         match self {
             Self::Local(store) => store.remove(ip).await.is_ok(),
+            Self::Site(store, site) => store.remove_site_ban(site, ip).await.is_ok(),
             Self::Module(peer) => peer.remove(ip).await.is_ok(),
         }
     }
@@ -69,6 +74,8 @@ impl Admin {
 pub struct Store {
     database: Arc<Database>,
     policy: Reputation,
+    sites: ArcSwap<sites::Policies>,
+    site_checks: Cache<(String, IpAddr), bool>,
     cached: ArcSwap<HashMap<IpAddr, Option<OffsetDateTime>>>,
     validated_at: Mutex<HashMap<IpAddr, tokio::time::Instant>>,
     checks: Cache<IpAddr, bool>,
@@ -80,6 +87,11 @@ impl Store {
         Self {
             database,
             policy,
+            sites: ArcSwap::from_pointee(sites::Policies::default()),
+            site_checks: Cache::builder()
+                .max_capacity(BAN_CHECK_CACHE_CAPACITY)
+                .time_to_live(BAN_CHECK_CACHE_TTL)
+                .build(),
             cached: ArcSwap::from_pointee(HashMap::new()),
             validated_at: Mutex::default(),
             checks: Cache::builder()
@@ -253,6 +265,15 @@ impl Store {
 
     async fn scan(&self, events: &events::Store) -> Result<(), sqlx::Error> {
         let _write = self.writes.lock().await;
+        let sites = self.sites.load_full();
+        if !sites.isolated.is_empty()
+            && let Err(error) = self.scan_sites(events, &sites).await
+        {
+            tracing::warn!(%error, "site IP reputation scan failed");
+        }
+        if !self.policy.auto_ban || sites.shared.is_empty() {
+            return Ok(());
+        }
         let pool = self.database.migrated_pool()?;
         let candidates = bounded(
             sqlx::query_as::<_, Candidate>(
@@ -260,6 +281,7 @@ impl Store {
                     array_agg(DISTINCT e.category)
              FROM waf_events AS e
              WHERE e.ts > now() - make_interval(hours => $1)
+               AND e.site = ANY($3::text[])
                AND e.action = 'blocked' AND e.ip <> ''
                AND e.category NOT IN ('reputation', 'limit', 'rate_limit', 'data_leak',
                    'path_shield', 'reader_shield', 'bad_user_agent', 'reconnaissance')
@@ -273,6 +295,7 @@ impl Store {
             )
             .bind(self.policy.window_hours)
             .bind(self.policy.threshold)
+            .bind(&sites.shared)
             .fetch_all(pool),
         )
         .await?;
@@ -305,7 +328,7 @@ impl Store {
             if let Ok(ip) = ip.parse::<IpAddr>() {
                 next.insert(ip, expires);
                 self.checks.invalidate(&ip).await;
-                events.record_auto_ban(ip, &reason);
+                events.record_auto_ban("-", ip, &reason);
                 tracing::info!("reputation: oto-ban {} ({})", ip, reason);
             }
         }
@@ -327,7 +350,7 @@ impl Store {
                         tracing::debug!(%error, "IP reputation refresh failed");
                     }
                 }
-                _ = scan.tick(), if self.policy.auto_ban => {
+                _ = scan.tick() => {
                     if let Err(error) = self.scan(&events).await {
                         tracing::debug!(%error, "IP reputation scan failed");
                     }

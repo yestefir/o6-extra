@@ -134,6 +134,34 @@ impl Default for Reputation {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SiteReputation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_ban: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_hours: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ban_hours: Option<i32>,
+}
+
+impl SiteReputation {
+    pub fn effective(&self, global: &Reputation) -> Reputation {
+        Reputation {
+            enabled: self.enabled.unwrap_or(true),
+            auto_ban: self.auto_ban.unwrap_or(global.auto_ban),
+            window_hours: self.window_hours.unwrap_or(global.window_hours),
+            threshold: self.threshold.unwrap_or(global.threshold),
+            ban_hours: self.ban_hours.unwrap_or(global.ban_hours),
+            ..global.clone()
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Postgres {
@@ -329,6 +357,8 @@ pub struct Site {
     pub paths: Option<crate::path_policy::SitePaths>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ip_filter: Option<SiteIpFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reputation: Option<SiteReputation>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

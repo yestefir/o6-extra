@@ -293,7 +293,7 @@ impl<'a> Exchange<'a> {
                     break 'checks Some(Detection::Ip);
                 }
                 if let Some(store) = &state.reputation
-                    && store.is_banned(client_ip).await
+                    && store.is_banned_for(&site.site, client_ip).await
                 {
                     break 'checks Some(Detection::Reputation);
                 }

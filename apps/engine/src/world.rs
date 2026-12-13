@@ -254,6 +254,9 @@ pub async fn build(
             },
         )
     });
+    if let Some(store) = &shared.reputation {
+        store.configure_sites(&cfg.sites).await;
+    }
     let (stop, stopped) = watch::channel(false);
     let playbook_stop = stopped.clone();
     let known_rules = rules.clone();

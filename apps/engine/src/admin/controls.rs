@@ -223,6 +223,37 @@ pub(super) fn public_address(text: &str) -> Option<IpAddr> {
     crate::client_ip::is_globally_routable(ip).then_some(ip)
 }
 
+#[derive(Deserialize)]
+pub(super) struct SiteBanQuery {
+    site: String,
+}
+
+pub(super) async fn site_bans(
+    State(mut state): State<AdminState>,
+    axum::extract::Query(query): axum::extract::Query<SiteBanQuery>,
+    raw: RawQuery,
+    request: Request,
+) -> Response {
+    let Some(reputation::Admin::Local(store)) = state.reputation else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Local reputation is disabled",
+        );
+    };
+    if !store.has_site(&query.site) {
+        return api_error(
+            StatusCode::NOT_FOUND,
+            "Unknown or inactive site reputation policy",
+        );
+    }
+    state.reputation = Some(reputation::Admin::Site(store, query.site));
+    match *request.method() {
+        http::Method::POST => add_ban(State(state), request).await,
+        http::Method::DELETE => remove_ban(State(state), raw).await,
+        _ => list_bans(State(state)).await,
+    }
+}
+
 pub(super) async fn list_bans(State(state): State<AdminState>) -> Response {
     let Some(store) = &state.reputation else {
         return api_error(StatusCode::SERVICE_UNAVAILABLE, "Reputation is disabled");

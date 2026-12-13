@@ -64,6 +64,11 @@ pub(super) const MIGRATIONS: &[(i64, &str, &str)] = &[
         "EventStatusBody",
         include_str!("../../migrations/0009_event_status_body.sql"),
     ),
+    (
+        10,
+        "SiteIpBans",
+        include_str!("../../migrations/0010_site_ip_bans.sql"),
+    ),
 ];
 
 impl MigrationSettings {

@@ -437,6 +437,21 @@ Requires reputation (PostgreSQL); otherwise `503 Reputation is disabled`
 
 The answer is the same when the address was not banned.
 
+### Site bans
+
+For a site with [isolated reputation](../client-policies.md#site-reputation),
+use the following signed endpoints. The body and response formats match the
+shared ban operations above. Include the query string in the signature.
+
+| Method | Path |
+|---|---|
+| GET | `/internal/site-bans?site=shop` |
+| POST | `/internal/site-bans?site=shop` |
+| DELETE | `/internal/site-bans?site=shop&ip=203.0.113.10` |
+
+Unknown, shared and disabled sites return 404. The endpoints require the
+built-in reputation service. `/v1/bans` always targets the shared list.
+
 ## Challenge
 
 Statistics and site endpoints answer `503 Challenge is not configured`

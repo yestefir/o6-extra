@@ -74,6 +74,10 @@ jobs:
         run: python ../../scripts/test_client_ip.py target/debug/waf target/acceptance-rules
       - name: Verify site policy isolation through publication and restore
         run: python ../../scripts/test_site_policies.py target/debug/waf target/acceptance-rules
+      - name: Verify shared and per-site reputation policies
+        env:
+          WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres
+        run: python ../../scripts/test_site_reputation.py target/debug/waf
       - name: Check rule publication and stale replica restarts
         env:
           WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/replica_acceptance

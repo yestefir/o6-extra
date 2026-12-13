@@ -343,13 +343,13 @@ impl Store {
         )
     }
 
-    pub fn record_auto_ban(&self, ip: IpAddr, reason: &str) {
+    pub fn record_auto_ban(&self, site: &str, ip: IpAddr, reason: &str) {
         self.add(Event {
             id: 0,
             time: OffsetDateTime::now_utc()
                 .format(&Rfc3339)
                 .unwrap_or_default(),
-            site: "-".into(),
+            site: site.into(),
             ip: ip.to_string(),
             method: String::new(),
             path: String::new(),

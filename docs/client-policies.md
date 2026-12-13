@@ -37,6 +37,40 @@ reputation:
   bans the service refuses to start instead of loading a partial list.
 - Allowed addresses are exempt. Monitor mode records matches only.
 
+### Site reputation
+
+With the built-in proxy and global `reputation.enabled: true`, omit the site
+field to use the shared ban list and contribute to the shared scan.
+Set `reputation: {enabled: false}` inside a site to skip reputation checks
+and exclude its events from automatic scans.
+
+Setting `reputation: {}` inside a site selects an **isolated ban list**.
+Only events from the named site count toward its automatic bans. Shared
+manual and automatic bans no longer apply to that site. Review existing bans
+before opting in. Use the [site ban endpoints](api/management-api.md#site-bans)
+for manual changes. Site names identify stored bans, including after a rollback
+or a period with the feature disabled. Avoid reusing a name for another tenant.
+
+The following site settings override global values individually.
+
+```yaml
+sites:
+  - name: shop
+    listen: "0.0.0.0:8080"
+    upstream: "http://shop:3000"
+    reputation:
+      auto_ban: true
+      window_hours: 12
+      threshold: 30
+      ban_hours: 2
+```
+
+The scan interval is shared. Isolated decisions are cached by site and IP for
+one second. A failed database lookup blocks the request in block mode.
+The isolated lists together hold up to 100,000 active bans. All replicas
+sharing the events database must use the same site policies. Upgrade all
+replicas before opting in, since older versions scan events across all sites.
+
 ## Crawler verification
 
 With `crawler.enabled`, requests claiming to be a search engine are verified by
