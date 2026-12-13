@@ -10,7 +10,7 @@ import type { Overview } from '../../server/utils/waf'
 
 const { t, formatLocale, translateError } = useConsoleLocale()
 
-type View = 'overview' | 'traffic' | 'sites' | 'protection' | 'settings'
+type View = 'overview' | 'traffic' | 'reviews' | 'sites' | 'protection' | 'settings'
 const view = ref<View>('overview')
 const accessKey = ref('')
 const secretKey = ref('')
@@ -34,6 +34,7 @@ let refreshTimer: number | undefined
 const nav = [
   { id: 'overview' as const, icon: LayoutDashboard },
   { id: 'traffic' as const, icon: Activity },
+  { id: 'reviews' as const, icon: ShieldAlert },
   { id: 'sites' as const, icon: Server },
   { id: 'protection' as const, icon: ShieldCheck },
   { id: 'settings' as const, icon: SlidersHorizontal },
@@ -47,7 +48,7 @@ const rateLimitLabel = computed(() => {
 })
 const requestTotal = computed(() => numberAt(data.value?.stats, 'stats.total_requests', 'total_requests'))
 const eventTotal = computed(() => numberAt(data.value?.stats, 'stats.total_events', 'total_events'))
-const mode = computed(() => String(data.value?.stats.mode ?? '—'))
+const mode = computed(() => String(data.value?.stats?.mode ?? '—'))
 const modeLabel = computed(() => {
   const value = mode.value.toLowerCase()
   return value === 'block' || value === 'monitor' ? t(value) : mode.value
@@ -195,6 +196,7 @@ onBeforeUnmount(() => {
           <div class="bottom-grid"><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('trafficChart') }}</h2></div></div><div class="telemetry-empty"><Waves :size="28"/><span>{{ t('noData') }}</span></div></section><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('connection') }}</h2></div></div><div class="monitor-summary"><span class="status-indicator" :class="readiness ? '' : 'offline'"></span><div><b>{{ lastUpdated?.toLocaleString(formatLocale) ?? '—' }}</b><small>{{ t('refreshInterval') }}</small></div></div><div class="monitor-summary"><Server :size="16"/><div><b>{{ t('privateApi') }}</b></div></div><div class="monitor-summary"><Gauge :size="16"/><div><b>{{ modeLabel }}</b></div></div></section></div>
         </template>
         <template v-else-if="view === 'traffic'"><section class="panel full-panel"><div class="panel-heading"><h2>{{ t('securityEvents') }}</h2><button class="secondary-button" @click="refresh"><RefreshCw :size="15" /> {{ t('refresh') }}</button></div><div v-if="data?.events?.length" class="event-list event-list-large"><div v-for="(event, index) in data.events" :key="String(eventField(event, 'id') ?? index)" class="event-row"><span class="event-icon medium"><ShieldAlert :size="16" /></span><div class="event-main"><b>{{ textValue(eventField(event, 'category'), t('wafEvent')) }}</b><span>{{ textValue(eventField(event, 'ip'), t('unknownIp')) }} <i>·</i> {{ textValue(eventField(event, 'site'), t('unknownSite')) }}</span></div><span class="event-severity medium">{{ textValue(eventField(event, 'severity'), 'INFO') }}</span><span class="event-time">{{ textValue(eventField(event, 'created_at') ?? eventField(event, 'time'), '—') }}</span></div></div><div v-else class="empty-state"><div><Search :size="21" /></div><b>{{ t(data?.events === null ? 'eventsUnavailable' : 'noEventRecords') }}</b></div></section></template>
+        <MatchReview v-else-if="view === 'reviews'" :updated="lastUpdated" />
         <template v-else-if="view === 'sites'"><SitesPanel /></template>
         <template v-else-if="view === 'protection'"><h2 class="page-section-title">{{ t('protectionServices') }}</h2><div class="protection-grid"><article class="panel protection-card"><div class="protection-title"><span class="metric-icon green"><ShieldCheck :size="18" /></span><div><b>{{ t('wafEngine') }}</b></div><span class="service-badge" :class="readiness ? 'good' : 'bad'">{{ readiness ? t('active') : t('degraded') }}</span></div><p>{{ t('wafEngineDescription') }}</p><div class="protection-meta"><span>{{ t('operatingMode') }}</span><b>{{ modeLabel }}</b></div></article><article class="panel protection-card"><div class="protection-title"><span class="metric-icon violet"><Blocks :size="18" /></span><div><b>{{ t('ruleEngine') }}</b></div><span class="service-badge" :class="data?.rules ? 'good' : 'muted'">{{ data?.rules ? t('connected') : '—' }}</span></div><p>{{ t('rulesDescription') }}</p><div class="protection-meta"><span>{{ t('status') }}</span><b>{{ textValue(data?.rules?.status, '—') }}</b></div></article><article class="panel protection-card"><div class="protection-title"><span class="metric-icon orange"><Gauge :size="18" /></span><div><b>{{ t('rateLimiter') }}</b></div><span class="service-badge" :class="data?.rateLimit?.enabled === true ? 'good' : 'muted'">{{ rateLimitLabel }}</span></div><p>{{ t('rateLimiterDescription') }}</p><div class="protection-meta"><span>{{ t('backend') }}</span><b>{{ textValue(data?.rateLimit?.backend, '—') }}</b></div></article></div><SiteSwitches /></template>
         <template v-else><section class="panel settings-panel"><div class="panel-heading"><h2>{{ t('wafSettings') }}</h2></div><div class="settings-notice"><Settings2 :size="19"/><div><b>{{ t('siteSettingsLocation') }}</b><span>{{ t('siteSettingsDescription') }}</span></div></div><div class="settings-row"><div><b>WAF API</b><span>{{ t('internalApiDescription') }}</span></div><code>{{ t('internal') }}</code></div><div class="settings-row"><div><b>{{ t('apiVersion') }}</b></div><code>v1</code></div><div class="settings-row"><div><b>{{ t('credentials') }}</b><span>{{ t('encryptedSession') }}</span></div><span class="credential-status"><LockKeyhole :size="14"/> {{ t('active') }}</span></div><button class="danger-button" @click="disconnect"><LogOut :size="15"/> {{ t('signOut') }}</button></section></template>

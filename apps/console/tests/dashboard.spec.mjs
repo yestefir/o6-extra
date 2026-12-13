@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { expect, test } from '@playwright/test'
 
@@ -19,13 +20,24 @@ function close(server) {
 
 test('loads the dashboard on login and keeps available data during a WAF outage', async ({ page }) => {
   let degraded = false
+  const sample = {
+    site: 'shop', rule: 'search-rule', method: 'GET', time: '2026-01-10T12:00:00Z',
+    ip: '192.0.2.10', path: '/catalog.v2?q=private', action: 'monitored', status: 200,
+    detail: '', body: 'private sample',
+  }
+  const events = [
+    { ...sample, id: 4, action: 'blocked', status: 403, detail: 'ray=1234567890abcdef' },
+    { ...sample, id: 3 },
+    { ...sample, id: 2, ip: '192.0.2.11' },
+    { ...sample, id: 1, site: 'blog' },
+  ]
   const waf = createServer((request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname
     const routes = {
       '/v1/auth/verify': {},
       '/v1/stats': { total_requests: degraded ? 43 : 42, mode: 'block' },
       '/v1/readyz': { ready: !degraded, checks: { database: degraded ? 'unavailable' : 'ok' } },
-      '/v1/events': degraded ? { error: 'Events unavailable' } : [],
+      '/v1/events': degraded ? { error: 'Events unavailable' } : request.url.endsWith('limit=1000') ? events : [],
       '/v1/rules/status': { status: 'loaded' },
       '/v1/rate-limit': { enabled: true },
     }
@@ -60,6 +72,7 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     }).toBe(200)
 
     await page.goto(base)
+    expect((await page.request.get(base + '/api/matches')).status()).toBe(401)
     await expect(page).toHaveTitle('o6-extra WAF Console')
     const favicon = page.locator('link[rel="icon"]')
     await expect(favicon).toHaveAttribute('href', '/brand/o6-extra-mark.svg')
@@ -71,6 +84,24 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     expect((await firstOverview).ok()).toBe(true)
     await expect(page.locator('.sidebar-brand')).toContainText('o6-extra')
     await expect(page.getByText('42', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'False positives' }).click()
+    const matches = await page.request.get(base + '/api/matches')
+    expect(await matches.text()).not.toMatch(/private|192\.0\.2\./)
+    const shop = page.getByRole('row').filter({ hasText: 'shop' })
+    await expect(shop.getByRole('cell')).toHaveText(['search-ruleGET /catalog.v2', 'shop', '2', '1', '2', '0'])
+    await page.getByRole('searchbox').fill('1234567890abcdef')
+    await expect(page.getByRole('cell', { name: 'blog' })).toHaveCount(0)
+    await shop.getByRole('button').click()
+    await page.getByLabel('Review event 4', { exact: true }).selectOption('legitimate')
+    await expect(page.getByText('Export reviews (1)')).toBeVisible()
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export test exclusion' }).click()
+    const file = await (await downloading).path()
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([
+      { path: '^/catalog\\.v2$', methods: ['GET'], rules: ['search-rule'] },
+    ])
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
 
     degraded = true
     await page.getByRole('button', { name: 'Refresh', exact: true }).click()

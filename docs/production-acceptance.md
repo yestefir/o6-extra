@@ -24,6 +24,21 @@ to make results look successful.
 
 ## Compare decisions offline
 
+Start in **False positives** in the console. It groups blocked and monitored
+events from the latest 1000 records by site, rule, method and path. Counts
+refer to events and distinct IP addresses. Several visitors can share an
+address, and one request may produce several events. Search by Ray ID to
+locate a group, then review its individual events against application records.
+The review labels are temporary. Export them before leaving the view or
+before the events age out.
+
+After marking a legitimate request, use **Export test exclusion** to get a
+candidate for the request's exact path, method and rule. Check the site and
+rule name against your configuration. Exclusions only affect rule checks,
+so a policy such as rate limiting needs a separate review. The export
+changes no live settings. Replay the candidate against the site's labelled
+samples with `--exclusions exclusions.json` before considering a site change.
+
 From `apps/engine`, run the labelled synthetic profile used in CI:
 
 ```sh
