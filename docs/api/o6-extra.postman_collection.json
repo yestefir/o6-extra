@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "o6-extra WAF Management API",
-    "description": "Signed requests for the o6-extra WAF management API. Set base_url, access_key and secret_key. The Write folder changes state; run it only against a test installation.",
+    "description": "Signed requests for the o6-extra WAF management API. Set base_url, access_key and secret_key. Write, Rule publication and Isolated site bans can change state. Use a test installation.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -65,6 +65,426 @@
     }
   ],
   "item": [
+    {
+      "name": "Diagnostics",
+      "item": [
+        {
+          "name": "Traffic",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/v1/traffic?site={{site}}&minutes=15",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "traffic"
+              ],
+              "query": [
+                {
+                  "key": "site",
+                  "value": "{{site}}"
+                },
+                {
+                  "key": "minutes",
+                  "value": "15"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Management audit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/v1/audit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "audit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rule versions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/v1/rules/versions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "rules",
+                "versions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Resolve client IP",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/internal/client-ip/resolve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "client-ip",
+                "resolve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"peer\":\"192.0.2.10\",\"forwarded_for\":\"203.0.113.19, 192.0.2.1\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Simulate request rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/internal/rules/simulate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "rules",
+                "simulate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"site\":\"{{site}}\",\"method\":\"GET\",\"target\":\"/catalog?q=books\",\"extra_exclusions\":[]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rule review",
+      "item": [
+        {
+          "name": "Preview rule changes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/internal/rules/preview",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "rules",
+                "preview"
+              ]
+            },
+            "description": "Set base_digest and base_version from Rule versions. Use source_digest for candidate_digest or set source to false for retained history.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"digest\":\"{{candidate_digest}}\",\"source\":true,\"base_digest\":\"{{base_digest}}\",\"base_version\":{{base_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rule publication",
+      "item": [
+        {
+          "name": "Activate reviewed selection",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get('confirm_activation') !== pm.variables.get('candidate_digest') || !pm.variables.get('candidate_digest')) {",
+                  "    throw new Error('Confirm the reviewed digest in confirm_activation before publishing.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/internal/rules/activate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "rules",
+                "activate"
+              ]
+            },
+            "description": "Changes the active rule set. Supply the exact selection reviewed in Preview rule changes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"digest\":\"{{candidate_digest}}\",\"source\":true,\"base_digest\":\"{{base_digest}}\",\"base_version\":{{base_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Isolated site bans",
+      "item": [
+        {
+          "name": "List site bans",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/internal/site-bans?site={{site}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "site-bans"
+              ],
+              "query": [
+                {
+                  "key": "site",
+                  "value": "{{site}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Add site ban",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/internal/site-bans?site={{site}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "site-bans"
+              ],
+              "query": [
+                {
+                  "key": "site",
+                  "value": "{{site}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"ip\":\"{{ban_ip}}\",\"reason\":\"postman example\",\"hours\":1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Remove site ban",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/internal/site-bans?site={{site}}&ip={{ban_ip}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "internal",
+                "site-bans"
+              ],
+              "query": [
+                {
+                  "key": "site",
+                  "value": "{{site}}"
+                },
+                {
+                  "key": "ip",
+                  "value": "{{ban_ip}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
     {
       "name": "Read",
       "item": [

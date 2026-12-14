@@ -58,6 +58,9 @@ Other sections: [`limits`](#limits), [`timeouts`](#timeouts),
 | `allowed_methods` | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS` | Extension methods such as `PROPFIND` must be listed. `CONNECT`, `TRACE` and `TRACK` are always refused |
 | `allowed_paths` | unset | Regular expressions; when set, other paths return `404` |
 | `rules_overlay_dir` | unset | Extra [rules for this site](rules.md#site-overlays) |
+| `paths` | inherit each list | [Site inspection paths](multi-site.md#site-inspection-paths) and trusted domains |
+| `traffic_endpoints` | `[]` | Up to 32 public path prefixes for [traffic metrics](api/management-api.md#traffic), e.g. `[/, /catalog, /catalog/items]`. Use a leading slash, no trailing slash except for root, no query, and at most 160 bytes per prefix |
+| `rules` | inherit each category | Site category switches in the single-process proxy, e.g. `{path_shield: true}` |
 | `exclusions` | inherit | Site [rule exclusions](rules.md#exclusions). An empty list clears inherited exclusions |
 | `rate_limit_profiles` | inherit | Site [rate limit profiles](rate-limiting.md#profiles). An empty list uses the default and static quotas |
 | `ws_upstream` | unset | Separate upstream for socket routes |
@@ -224,6 +227,7 @@ HTTP/2 and HTTP/1.1; WebSocket tunnels use the HTTP/1.1 upgrade.
 | `data_api.listen` | `127.0.0.1:9090` | A non-loopback address requires TLS; it must not overlap a site listener |
 | `data_api.access_key` | | 16 to 128 characters: letters, digits, `_`, `-` |
 | `data_api.secret_key` | | 32 to 256 characters without whitespace |
+| `data_api.site_keys` | `[]` | [Viewer and site administrator keys](api/management-api.md#site-access) on the built-in listener |
 
 ## Logging
 
@@ -240,6 +244,7 @@ Process logs go to standard error. `RUST_LOG` sets the filter (default
 |---|---|---|
 | `postgres.url` | empty (off) | Connection URL |
 | `postgres.retention_days` | `90` | Event retention |
+| `sites[].event_retention_days` | inherited | Positive number of days to keep this site's PostgreSQL events with the built-in writer |
 | `postgres.purge_interval_minutes` | `60` | Purge interval |
 | `postgres.migrations_run` | `true` | Apply schema migrations at startup |
 | `postgres.migrations_allow_drift` | `false` | Tolerate changed migration checksums |
@@ -282,6 +287,10 @@ separately under `rate_limit.redis`.
 | `ip_filter.allow` | `[]` | Addresses and CIDR ranges that skip [client policies](client-policies.md#ip-allow-and-block-lists) |
 | `ip_filter.block` | `[]` | Blocked addresses and ranges |
 | `ip_filter.block_empty_user_agent` | `false` | |
+
+The built-in IP filter accepts the same keys under
+[`sites[].ip_filter`](multi-site.md#what-can-differ-per-site). Omitted fields
+inherit the global value. An empty list removes that list for the site.
 
 ## Reputation
 

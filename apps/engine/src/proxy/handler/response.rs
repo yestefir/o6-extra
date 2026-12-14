@@ -200,7 +200,6 @@ impl<'a> Exchange<'a> {
         method: &Method,
     ) -> Stage<()> {
         let &Exchange {
-            state,
             site,
             mode,
             modules,
@@ -209,8 +208,7 @@ impl<'a> Exchange<'a> {
         } = self;
         let audit = &self.audit;
         let target_uri = admitted.target_uri.clone();
-        if status != StatusCode::SWITCHING_PROTOCOLS
-            && !state.paths.skip_response(target_uri.path())
+        if status != StatusCode::SWITCHING_PROTOCOLS && !site.paths.skip_response(target_uri.path())
         {
             if let Some(clients) = modules {
                 if module_rule_settings.is_some_and(|(_, _, _, enabled)| enabled) {

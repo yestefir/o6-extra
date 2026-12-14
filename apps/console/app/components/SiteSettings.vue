@@ -13,6 +13,7 @@ const tabs = [
   { id: 'general' },
   { id: 'tls' },
   { id: 'protection' },
+  { id: 'sitePolicies' },
   { id: 'pages' },
   { id: 'advanced' },
 ] as const
@@ -92,6 +93,8 @@ const pageHosts = computed(() => (props.site.hosts?.length ? [...props.site.host
         <label>{{ t('maxUpload') }}<input type="number" min="1" :value="site.max_upload_bytes ?? ''" :placeholder="t('globalPlaceholder')" @input="number('max_upload_bytes', $event)" /></label>
       </div>
     </div>
+
+    <SitePolicies v-if="tab === 'sitePolicies'" :site="site" @change="set" />
 
     <div v-show="tab === 'pages'">
       <p v-if="!site.hosts?.length" class="sub">{{ t('defaultPages', { directory: '_default' }) }}</p>

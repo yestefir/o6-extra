@@ -50,6 +50,9 @@ impl Challenge {
             return Err(format!("invalid challenge site id: {site}").into());
         }
         for site in ingress_sites {
+            if let Some(profile) = site.challenge_profile {
+                sites.entry(site.name.clone()).or_default().profile = profile;
+            }
             if site.challenge {
                 sites
                     .entry(site.name.clone())
@@ -57,6 +60,14 @@ impl Challenge {
                     .always_challenge
                     .get_or_insert(true);
             }
+        }
+        let mut max_ttl = config.ttl_seconds;
+        for (site, policy) in &sites {
+            policy
+                .profile
+                .validate()
+                .map_err(|error| format!("{site}: {error}"))?;
+            max_ttl = max_ttl.max(policy.profile.ttl_seconds.unwrap_or_default());
         }
         // The module does not know the proxy's sites and passes none.
         if let Some((site, _)) = sites.iter().find(|(name, policy)| {
@@ -117,6 +128,7 @@ impl Challenge {
             difficulty: config.difficulty,
             mode: config.mode,
             ttl: config.ttl_seconds,
+            max_ttl,
             trust_ttl: config.trust_seconds,
             always: config.always_challenge,
             exempt_paths: config.exempt_paths.clone().unwrap_or_else(|| AllowedPaths::patterns([

@@ -134,6 +134,31 @@ async fn serve(
     check: bool,
     modular: Option<modular_proxy::Serving>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    if modular.is_some() && cfg.sites.iter().any(|site| !site.rules.is_empty()) {
+        return Err("per-site category switches require the built-in rule engine".into());
+    }
+    if modular.is_some() && cfg.sites.iter().any(|site| site.ip_filter.is_some()) {
+        return Err("per-site IP filters require the built-in IP filter".into());
+    }
+    if modular.is_some() && cfg.sites.iter().any(|site| site.reputation.is_some()) {
+        return Err("per-site reputation requires the built-in reputation store".into());
+    }
+    if modular.is_some()
+        && cfg
+            .sites
+            .iter()
+            .any(|site| site.event_retention_days.is_some())
+    {
+        return Err("site event retention requires the built-in PostgreSQL writer".into());
+    }
+    if modular.is_some()
+        && cfg
+            .sites
+            .iter()
+            .any(|site| site.challenge_profile.is_some())
+    {
+        return Err("configure challenge profiles on the challenge module".into());
+    }
     let metrics_listen = modular
         .as_ref()
         .and_then(|runtime| runtime.metrics_listen.as_deref())
@@ -156,7 +181,7 @@ async fn serve(
     }
     let site_tls = site_tls::Runtime::new(&cfg, site_tls_plan)?;
     let (database, mut database_writer) = database_options
-        .map(|options| postgres::Database::start(options, &cfg.postgres, true))
+        .map(|options| postgres::Database::start(options, &cfg.postgres, &cfg.sites, true))
         .unzip();
     let visitor_history = database
         .as_ref()
@@ -180,6 +205,7 @@ async fn serve(
     let (plugins, plugin_worker) = plugins::start(loaded_plugins);
     let proxy_timeouts = modular.as_ref().map(|runtime| runtime.timeouts);
     let shared = Arc::new(world::Shared {
+        audit: Default::default(),
         redis_state,
         identity,
         crawler: crawler.clone(),

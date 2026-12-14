@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use http::HeaderMap;
 use ipnet::IpNet;
-use serde::{Deserialize, Deserializer, de};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 const MAX_FORWARDING_HOPS: usize = 32;
 
@@ -13,6 +13,13 @@ pub struct Resolver {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolveError;
+
+#[derive(Serialize)]
+pub struct Resolution {
+    pub ip: IpAddr,
+    source: &'static str,
+    skipped_hops: usize,
+}
 
 pub fn is_globally_routable(address: IpAddr) -> bool {
     match address.to_canonical() {
@@ -96,6 +103,7 @@ impl Resolver {
             first.map(|value| value.as_bytes())
         };
         self.resolve_bytes(forwarded.as_deref(), cloudflare, peer)
+            .map(|result| result.ip)
     }
 
     pub fn resolve_values(
@@ -104,6 +112,16 @@ impl Resolver {
         cloudflare: Option<&str>,
         peer: IpAddr,
     ) -> Result<IpAddr, ResolveError> {
+        self.diagnose(forwarded, cloudflare, peer)
+            .map(|result| result.ip)
+    }
+
+    pub fn diagnose(
+        &self,
+        forwarded: Option<&str>,
+        cloudflare: Option<&str>,
+        peer: IpAddr,
+    ) -> Result<Resolution, ResolveError> {
         self.resolve_bytes(
             forwarded.map(str::as_bytes),
             cloudflare.map(str::as_bytes),
@@ -116,10 +134,14 @@ impl Resolver {
         forwarded: Option<&[u8]>,
         cloudflare: Option<&[u8]>,
         peer: IpAddr,
-    ) -> Result<IpAddr, ResolveError> {
+    ) -> Result<Resolution, ResolveError> {
         let peer = peer.to_canonical();
         if !self.trusts(peer) {
-            return Ok(peer);
+            return Ok(Resolution {
+                ip: peer,
+                source: "peer",
+                skipped_hops: 0,
+            });
         }
 
         let cf_ip = cloudflare
@@ -130,7 +152,11 @@ impl Resolver {
                 return Err(ResolveError);
             }
             if let Some(ip) = cf_ip {
-                return Ok(ip);
+                return Ok(Resolution {
+                    ip,
+                    source: "cf-connecting-ip",
+                    skipped_hops: 0,
+                });
             }
         }
 
@@ -143,7 +169,11 @@ impl Resolver {
                     return Err(ResolveError);
                 };
                 if !self.trusts(hop) {
-                    return Ok(hop);
+                    return Ok(Resolution {
+                        ip: hop,
+                        source: "x-forwarded-for",
+                        skipped_hops: index,
+                    });
                 }
             }
         }
@@ -241,11 +271,7 @@ pub fn parse_networks(values: &[String]) -> Result<Vec<IpNet>, String> {
                 network
             } else {
                 match value.parse::<IpAddr>() {
-                    Ok(IpAddr::V4(address)) => IpNet::from(IpAddr::V4(address)),
-                    Ok(IpAddr::V6(address)) if address.to_ipv4_mapped().is_some() => IpNet::V6(
-                        ipnet::Ipv6Net::new(address, 32).map_err(|error| error.to_string())?,
-                    ),
-                    Ok(IpAddr::V6(address)) => IpNet::from(IpAddr::V6(address)),
+                    Ok(address) => IpNet::from(address.to_canonical()),
                     Err(_) => {
                         return Err(format!("invalid CIDR address: {value}"));
                     }
@@ -277,6 +303,22 @@ fn parse_ip(value: &[u8]) -> Option<IpAddr> {
 mod tests {
     use super::*;
     use http::HeaderValue;
+
+    #[test]
+    fn mapped_proxy_addresses_keep_their_host_or_network_scope() {
+        for address in ["::ffff:192.0.2.7", "::ffff:192.0.2.7/128", "192.0.2.7"] {
+            let nets = parse_networks(&[address.into()]).unwrap();
+            assert_eq!(nets, ["192.0.2.7/32".parse::<IpNet>().unwrap()]);
+            let resolver = Resolver::new(&nets, &[]);
+            assert!(resolver.trusts("::ffff:192.0.2.7".parse().unwrap()));
+            assert!(!resolver.trusts("192.0.2.8".parse().unwrap()));
+            assert!(!resolver.trusts("::1".parse().unwrap()));
+        }
+        assert_eq!(
+            parse_networks(&["::ffff:192.0.2.0/120".into()]).unwrap(),
+            ["192.0.2.0/24".parse::<IpNet>().unwrap()]
+        );
+    }
 
     #[test]
     fn go_client_ip_cases() {

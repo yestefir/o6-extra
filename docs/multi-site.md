@@ -35,18 +35,56 @@ sites:
 | Upstream, WebSocket upstream and routes | `sites[]` |
 | `block` or `monitor` mode | `sites[].mode` |
 | Allowed methods and paths | `sites[].allowed_methods`, `allowed_paths` |
+| Inspection paths and trusted domains | `sites[].paths` |
+| Rule category switches | `sites[].rules` |
+| IP allow and block lists, empty User-Agent checks | `sites[].ip_filter` |
+| Shared, isolated or disabled IP reputation | [`sites[].reputation`](client-policies.md#site-reputation) |
+| PostgreSQL event retention | `sites[].event_retention_days` |
+| Viewer and site administrator permissions | [`data_api.site_keys`](api/management-api.md#site-access) |
 | Extra rules and disabled base rules | `sites[].rules_overlay_dir` |
 | Rule exclusions and rate limit profiles | `sites[].exclusions`, `sites[].rate_limit_profiles` |
 | Body size and concurrency limits | `sites[].max_*` |
 | Identity header | `sites[].identity` |
+| Challenge mode, difficulty and clearance lifetime | [`sites[].challenge_profile`](challenge.md#per-site-settings) |
 | Challenge on or off, scope, exempt paths, **page** | `challenge.sites.<name>` |
 | Maintenance switch, exclusion, **page** | `maintenance.sites.<name>` |
 
 Events, challenge state, rate limit buckets and adaptive difficulty are kept per
 site. A site inherits the global exclusions and rate limit profiles when its
 corresponding list is omitted. An explicit list replaces the inherited list.
-`[]` clears inherited exclusions or custom profiles. Inspection `paths`, rule
-category switches, IP lists and reputation bans apply to all sites.
+`[]` clears inherited exclusions or custom profiles.
+
+In the single-process proxy, `sites[].ip_filter` inherits `allow`, `block`
+and `block_empty_user_agent` independently. An explicit list replaces the
+global list, including `[]` to clear it. The allow list takes priority.
+For example, `ip_filter: {block: [192.0.2.0/24], allow: []}` blocks that
+network even if the global allow list includes it. Trusted proxies and
+Cloudflare address ranges still apply to the whole listener.
+
+In the single-process proxy, `sites[].rules` overrides individual category
+switches. For example, `rules: {path_shield: true}` enables the shield on
+one site even if it is globally disabled. Other categories keep their global
+setting. Use `{}` to remove all category overrides. Check the enabled counts
+under `site_rules` in `GET /v1/rules/status` after publishing.
+
+## Site inspection paths
+
+Inside a site, `paths` supports `private`, `static_paths`, `no_inspect`,
+`shielded`, `xml_body`, `multipart_body` and `trusted_domains`. Each list
+replaces its global counterpart independently. Omit a list to inherit it or
+use `[]` to clear it. For example, to inspect every response on the shop site
+and shield its checkout while keeping the global XML and upload paths:
+
+```yaml
+sites:
+  - name: shop
+    hosts: [shop.example.com]
+    listen: "0.0.0.0:8080"
+    upstream: "http://shop:3000"
+    paths:
+      no_inspect: []
+      shielded: ['^/checkout(?:/|$)']
+```
 
 ## Observe a new site first
 

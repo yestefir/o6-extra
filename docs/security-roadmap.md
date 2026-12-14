@@ -37,17 +37,16 @@ prioritized by real security impact, measurable evidence and a safe way back.
   Upelix Workspace received challenge HTML for Next.js RSC navigation and raw
   file requests, which expect application data. The production workaround
   disables challenge for `upelix-workspace` only; WAF block mode remains enabled.
-  Design and test challenge handling for background requests without returning
-  HTML as application data, and verify normal browser navigation, file access,
-  and attack blocking before re-enabling the challenge. Events also showed
+  The proxy now returns a JSON verification requirement for background requests.
+  `scripts/test_challenge.py` covers representative requests against a local
+  origin. Verify the actual application's recovery flow, browser navigation,
+  file access and blocking in staging before re-enabling the challenge. Events also showed
   Cloudflare addresses rather than visitor addresses; investigate trusted proxy
   handling and verify the complete Cloudflare → Traefik → WAF chain before
   changing client-IP trust settings. Do not assume this caused the challenge
   failures.
 - Browser challenge automation signals are reported by the client and can be
   bypassed ([details](challenge.md#automation-blocking)).
-- Inspection path settings are shared across sites
-  ([details](multi-site.md#what-can-differ-per-site)).
 
 ## Current acceptance status
 

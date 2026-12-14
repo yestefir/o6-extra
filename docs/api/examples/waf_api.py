@@ -16,6 +16,12 @@ import urllib.error
 import urllib.request
 
 
+class DirectRequest(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Each signature and each replica check belongs to one endpoint.
+        return None
+
+
 def call(method, path, body=b"", *, base_url, access_key, secret_key, timeout=10):
     """Send one signed request and return (status, response text).
 
@@ -37,7 +43,7 @@ def call(method, path, body=b"", *, base_url, access_key, secret_key, timeout=10
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(base_url.rstrip("/") + path, data=body or None, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.build_opener(DirectRequest).open(request, timeout=timeout) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode()

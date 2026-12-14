@@ -36,6 +36,9 @@ use crate::{
 mod auth;
 pub(crate) use auth::callback_options;
 use auth::*;
+mod access;
+pub mod audit;
+use access::Principal;
 mod status;
 use status::*;
 mod queries;
@@ -43,6 +46,8 @@ use queries::*;
 mod controls;
 use controls::*;
 mod config;
+mod rule_changes;
+mod simulation;
 use config::*;
 
 /// Nonces of signed requests already seen, kept across settings changes.
@@ -50,8 +55,10 @@ pub type ReplayNonces = Arc<Mutex<HashMap<String, Instant>>>;
 
 #[derive(Clone)]
 struct AdminState {
-    access_key: String,
-    signing_key: Arc<hmac::Key>,
+    simulations: Arc<simulation::Policies>,
+    audit: Arc<audit::Log>,
+    client_ips: Arc<waf::client_ip::Resolver>,
+    accounts: Arc<HashMap<String, access::Account>>,
     replay_nonces: ReplayNonces,
     signed_body_limit: usize,
     request_body_timeout: Duration,
@@ -82,6 +89,7 @@ struct CachedReadiness {
 }
 
 pub struct Services {
+    pub audit: Arc<audit::Log>,
     pub limiter: Arc<RateLimiter>,
     pub events: Arc<Store>,
     pub rules: Arc<RuleBank>,
@@ -103,11 +111,13 @@ pub(crate) struct IdentityCallback {
 
 pub fn router(cfg: &Config, services: Services) -> Router {
     let state = AdminState {
-        access_key: cfg.data_api.access_key.clone(),
-        signing_key: Arc::new(hmac::Key::new(
-            hmac::HMAC_SHA256,
-            cfg.data_api.secret_key.as_bytes(),
+        simulations: Arc::new(simulation::Policies::new(cfg)),
+        audit: services.audit,
+        client_ips: Arc::new(waf::client_ip::Resolver::new(
+            &cfg.trusted_proxies,
+            &cfg.cloudflare_proxies,
         )),
+        accounts: Arc::new(access::accounts(&cfg.data_api)),
         replay_nonces: services.replay_nonces,
         signed_body_limit: cfg.limits.max_body_bytes.min(usize::MAX as u64) as usize,
         request_body_timeout: Duration::from_secs(cfg.timeouts.request_body_seconds.max(1)),
@@ -128,16 +138,26 @@ pub fn router(cfg: &Config, services: Services) -> Router {
     };
     Router::new()
         .route("/v1/auth/verify", get(auth_verify))
+        .route("/v1/audit", get(audit::list))
         .route("/v1/rate-limit", get(rate_limit))
         .route("/v1/events", get(list_events))
+        .route("/v1/traffic", get(traffic))
         .route("/v1/rules", get(rule_categories))
         .route("/v1/rules/status", get(rule_status))
+        .route("/v1/rules/versions", get(rule_changes::versions))
+        .route("/internal/rules/preview", post(rule_changes::preview))
+        .route("/internal/rules/simulate", post(simulation::compare))
+        .route("/internal/rules/activate", post(rule_changes::activate))
         .route("/v1/runtime/status", get(runtime_status))
         .route("/v1/frameworks", get(framework_status))
         .route("/v1/migrations", get(migrations))
         .route("/v1/history", get(history))
         .route("/v1/top-ips", get(top_ips))
         .route("/v1/bans", get(list_bans).post(add_ban).delete(remove_ban))
+        .route(
+            "/internal/site-bans",
+            get(site_bans).post(site_bans).delete(site_bans),
+        )
         .route("/v1/stats", get(stats))
         .route("/v1/maintenance", get(maintenance_state))
         .route("/v1/challenge", get(challenge_status))
@@ -146,6 +166,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/readyz", get(readiness_details))
         .route("/metrics", get(metrics))
         .route("/internal/identity/link", post(link_identity))
+        .route("/internal/client-ip/resolve", post(diagnose_client_ip))
         .route("/internal/maintenance", put(set_maintenance))
         .route("/internal/challenge/sites", put(set_challenge_site))
         .route("/v1/config", get(get_config))

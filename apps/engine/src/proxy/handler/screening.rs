@@ -99,7 +99,13 @@ impl<'a> Exchange<'a> {
             ..
         } = self;
         let target_uri = admitted.target_uri.clone();
-        let mut allowed_ip = modules.is_none() && contains(&state.allow, client_ip);
+        let allow = site
+            .site
+            .ip_filter
+            .as_ref()
+            .and_then(|filter| filter.allow.as_ref())
+            .unwrap_or(&state.allow);
+        let mut allowed_ip = modules.is_none() && contains(allow, client_ip);
         let modular_inspection = modules.map(|_| {
             let inspection = Inspection::new(&site.site.name, client_ip, &request, &target_uri);
             inspection
@@ -278,17 +284,22 @@ impl<'a> Exchange<'a> {
                 .get(header::USER_AGENT)
                 .map(|value| String::from_utf8_lossy(value.as_bytes()))
                 .unwrap_or_default();
+            let filter = site.site.ip_filter.as_ref();
             if !allowed_ip {
-                if modules.is_none() && contains(&state.block, client_ip) {
+                let block = filter
+                    .and_then(|filter| filter.block.as_ref())
+                    .unwrap_or(&state.block);
+                if modules.is_none() && contains(block, client_ip) {
                     break 'checks Some(Detection::Ip);
                 }
                 if let Some(store) = &state.reputation
-                    && store.is_banned(client_ip).await
+                    && store.is_banned_for(&site.site, client_ip).await
                 {
                     break 'checks Some(Detection::Reputation);
                 }
                 if let Some(response) = state
                     .check_crawler(
+                        scope,
                         mode,
                         &ua,
                         client_ip,
@@ -307,7 +318,12 @@ impl<'a> Exchange<'a> {
             if modules.is_some() {
                 break 'checks None;
             }
-            if !allowed_ip && ua.is_empty() && state.block_empty_user_agent {
+            if !allowed_ip
+                && ua.is_empty()
+                && filter
+                    .and_then(|filter| filter.block_empty_user_agent)
+                    .unwrap_or(state.block_empty_user_agent)
+            {
                 break 'checks Some(Detection::MissingUserAgent);
             }
             if let Some(rule) = rules.user_agent(&ua, &scope) {
@@ -340,7 +356,7 @@ impl<'a> Exchange<'a> {
             }
             let original_scope = (&target_uri != request.uri()).then(|| {
                 Scope::new(
-                    &state.categories,
+                    &site.categories,
                     &site.exclusions,
                     &method,
                     request.uri().path(),

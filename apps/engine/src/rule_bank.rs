@@ -25,6 +25,8 @@ use crate::{
 
 type RuleError = Box<dyn Error + Send + Sync>;
 
+pub mod changes;
+
 #[derive(Clone)]
 pub struct RuleSnapshot {
     core: RuleSet,
@@ -93,12 +95,13 @@ impl RuleSnapshot {
 pub struct RuleBank {
     core: Option<PathBuf>,
     overlays: BTreeMap<String, PathBuf>,
-    sites: Vec<String>,
+    sites: BTreeMap<String, HashMap<String, bool>>,
     allow_empty: bool,
     categories: HashMap<String, bool>,
     source_digest: RwLock<String>,
     active: ArcSwap<RuleSnapshot>,
     history: Mutex<VecDeque<Arc<RuleSnapshot>>>,
+    update: tokio::sync::Mutex<()>,
     reload_successes: AtomicU64,
     reload_failures: AtomicU64,
 }
@@ -145,11 +148,11 @@ impl RuleBank {
         let sites = cfg
             .sites
             .iter()
-            .map(|site| site.name.clone())
-            .collect::<Vec<_>>();
+            .map(|site| (site.name.clone(), site.categories(&cfg.rules)))
+            .collect::<BTreeMap<_, _>>();
         if !cfg.allow_empty_rules {
-            for site in &sites {
-                if snapshot.enabled_rule_count(site, &cfg.rules) == 0 {
+            for (site, categories) in &sites {
+                if snapshot.enabled_rule_count(site, categories) == 0 {
                     return Err(format!(
                         "site {site} has no enabled request or response rules; set allow_empty_rules: true to run without them"
                     )
@@ -166,6 +169,7 @@ impl RuleBank {
             source_digest: RwLock::new(snapshot.digest.clone()),
             active: ArcSwap::from_pointee(snapshot),
             history: Mutex::new(VecDeque::new()),
+            update: tokio::sync::Mutex::new(()),
             reload_successes: AtomicU64::new(0),
             reload_failures: AtomicU64::new(0),
         })
@@ -181,11 +185,11 @@ impl RuleBank {
         let site_rules = self
             .sites
             .iter()
-            .map(|site| {
+            .map(|(site, categories)| {
                 let rules = snapshot.for_site(site);
                 let (request_rules, response_rules) = rules.counts();
                 let (enabled_request_rules, enabled_response_rules) =
-                    rules.enabled_inspection_counts(&self.categories);
+                    rules.enabled_inspection_counts(categories);
                 (
                     site.clone(),
                     SiteRuleStatus {
@@ -244,9 +248,18 @@ impl RuleBank {
             return Ok(None);
         }
         let candidate = sources.compile(self.core.as_deref(), &self.overlays)?;
+        self.validate_candidate(&candidate)?;
+        *self
+            .source_digest
+            .write()
+            .expect("rule source lock poisoned") = candidate.digest.clone();
+        Ok(Some(candidate))
+    }
+
+    fn validate_candidate(&self, candidate: &RuleSnapshot) -> Result<(), RuleError> {
         if !self.allow_empty {
-            for site in &self.sites {
-                if candidate.enabled_rule_count(site, &self.categories) == 0 {
+            for (site, categories) in &self.sites {
+                if candidate.enabled_rule_count(site, categories) == 0 {
                     return Err(format!(
                         "rule reload would remove all enabled request and response rules for site {site}"
                     )
@@ -254,11 +267,7 @@ impl RuleBank {
                 }
             }
         }
-        *self
-            .source_digest
-            .write()
-            .expect("rule source lock poisoned") = candidate.digest.clone();
-        Ok(Some(candidate))
+        Ok(())
     }
 
     fn install(&self, mut snapshot: RuleSnapshot) {
@@ -270,6 +279,7 @@ impl RuleBank {
         snapshot.version = previous.version + u64::from(changed);
         if changed && snapshot.persistent_version == 0 {
             let mut history = self.history.lock().expect("rule history lock poisoned");
+            history.retain(|entry| entry.digest != snapshot.digest);
             history.push_back(previous);
             if history.len() > 5 {
                 history.pop_front();
@@ -308,14 +318,15 @@ impl RuleBank {
                 sites
             }
         };
-        Ok(RuleSnapshot::new(core, sites, stored.directory, digest))
+        let snapshot = RuleSnapshot::new(core, sites, stored.directory, digest);
+        self.validate_candidate(&snapshot)?;
+        Ok(snapshot)
     }
 
     async fn sync(
         self: &Arc<Self>,
         database: &Database,
         pending: &mut Option<RuleSnapshot>,
-        startup: bool,
     ) -> Result<(), RuleError> {
         let previous = self.snapshot();
         let mut state = database.rule_state().await?;
@@ -325,15 +336,11 @@ impl RuleBank {
                 .as_ref()
                 .is_none_or(|stored| stored.digest != candidate.digest)
         };
-        if seed || pending.as_ref().is_some_and(differs) {
+        // Until a replica has installed a shared version, its local files may
+        // be older than the database. Only seed an empty database in that case.
+        if seed || (previous.persistent_version > 0 && pending.as_ref().is_some_and(differs)) {
             let candidate = pending.as_ref().unwrap_or(&previous);
-            // At startup this engine has not seen the stored version yet; the
-            // rules on disk are newer than what the database remembers.
-            let expected = match (&state, startup) {
-                (None, _) => 0,
-                (Some(stored), true) => stored.version,
-                (Some(_), false) => previous.persistent_version,
-            };
+            let expected = if seed { 0 } else { previous.persistent_version };
             database
                 .activate_rules(&candidate.digest, &candidate.stored(), expected)
                 .await?;
@@ -370,11 +377,9 @@ impl RuleBank {
     }
 
     pub async fn initialize(self: &Arc<Self>, database: &Database) {
-        // The rules read from disk win over an older stored snapshot, the same
-        // way a change made while the engine runs does.
-        let mut disk = Some((*self.snapshot()).clone());
+        let mut pending = None;
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
-            while self.sync(database, &mut disk, true).await.is_err() {
+            while self.sync(database, &mut pending).await.is_err() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         })
@@ -398,11 +403,7 @@ impl RuleBank {
             source_interval
         };
         let mut last_source_check = tokio::time::Instant::now();
-        let mut pending = {
-            let snapshot = self.snapshot();
-            (database.is_some() && snapshot.persistent_version == 0).then(|| (*snapshot).clone())
-        };
-        let mut startup = pending.is_some();
+        let mut pending = None;
         let mut sync_ok = true;
         loop {
             tokio::select! {
@@ -410,6 +411,7 @@ impl RuleBank {
                 _ = stop.wait_for(|stopping| *stopping) => return,
                 () = tokio::time::sleep(interval) => {}
             }
+            let _guard = self.update.lock().await;
             if read_files && last_source_check.elapsed() >= source_interval {
                 last_source_check = tokio::time::Instant::now();
                 let bank = self.clone();
@@ -435,10 +437,7 @@ impl RuleBank {
                 }
             }
             if let Some(database) = &database {
-                let result = self.sync(database, &mut pending, startup).await;
-                if result.is_ok() {
-                    startup = false;
-                }
+                let result = self.sync(database, &mut pending).await;
                 if sync_ok && let Err(err) = &result {
                     tracing::warn!(%err, "WAF persistent rule sync failed");
                 }

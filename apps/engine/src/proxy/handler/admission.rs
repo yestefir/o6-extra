@@ -52,7 +52,7 @@ impl<'a> Exchange<'a> {
         let public_crawler_read = self.first_maintenance_gate(request, &target_uri).await?;
         let (handshake, forwarded_proto, media, content_length) = self.check_framing(request)?;
         let policy = self.module_limits(request, content_length).await?;
-        let multipart_body_route = self.state.paths.is_multipart_body(target_uri.path());
+        let multipart_body_route = self.site.paths.is_multipart_body(target_uri.path());
         let (body_limit, upload, upload_deadline, read_deadline) = self
             .body_limits(
                 request,
@@ -76,7 +76,7 @@ impl<'a> Exchange<'a> {
         };
         let admitted = Admitted {
             upstream,
-            xml_body_route: state.paths.is_xml_body(target_uri.path()),
+            xml_body_route: self.site.paths.is_xml_body(target_uri.path()),
             target_uri,
             public_crawler_read,
             forwarded_proto,
@@ -209,11 +209,9 @@ impl<'a> Exchange<'a> {
         } = self;
         let remote_crawler = modules.filter(|clients| clients.crawler_enabled());
         let public_crawler_read = (state.crawler.is_some() || remote_crawler.is_some())
-            && state
-                .paths
-                .seo_readable(target_uri.path(), request.method())
+            && site.paths.seo_readable(target_uri.path(), request.method())
             && (request.uri().path() == target_uri.path()
-                || state
+                || site
                     .paths
                     .seo_readable(request.uri().path(), request.method()));
         let request_headers = request.headers();

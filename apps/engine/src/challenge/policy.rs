@@ -32,11 +32,31 @@ impl Challenge {
             .unwrap_or(self.always)
     }
 
+    fn profile(&self, site: &str) -> Profile {
+        self.sites
+            .get(site)
+            .map(|policy| policy.profile)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn difficulty_for(&self, site: &str) -> u32 {
+        self.profile(site).difficulty.unwrap_or(self.difficulty)
+    }
+
+    pub(super) fn ttl_for(&self, site: &str) -> i64 {
+        self.profile(site).ttl_seconds.unwrap_or(self.ttl)
+    }
+
+    pub(super) fn mode_for(&self, site: &str) -> ProofMode {
+        self.profile(site).mode.unwrap_or(self.mode)
+    }
+
     pub fn decision(&self, site: &str) -> Decision {
         let always = self.always_for(site);
+        let difficulty = self.difficulty_for(site);
         match &self.adaptive {
-            Some(adaptive) => adaptive.decide(site, always, self.difficulty),
-            None => Decision::fixed(always, self.difficulty),
+            Some(adaptive) => adaptive.decide(site, always, difficulty),
+            None => Decision::fixed(always, difficulty),
         }
     }
 
@@ -200,6 +220,11 @@ impl Challenge {
     pub(super) fn site_state(&self, site: &str, overridden: Option<bool>) -> SiteState {
         let configured = self.configured_enabled(site);
         SiteState {
+            profile: Profile {
+                difficulty: Some(self.difficulty_for(site)),
+                mode: Some(self.mode_for(site)),
+                ttl_seconds: Some(self.ttl_for(site)),
+            },
             configured,
             overridden,
             enabled: overridden.or(configured).unwrap_or(true),

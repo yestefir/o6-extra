@@ -38,13 +38,20 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/migrations`](#statistics-and-runtime) | Database migrations |
 | [`GET /v1/events`](#events) | Recent events |
 | [`GET /v1/history`](#events) | Event history |
+| [`GET /v1/traffic`](#traffic) | Per-site and endpoint traffic on this replica |
 | [`GET /v1/top-ips`](#events) | Most active offending addresses |
 | [`GET /v1/rules`](#rules) | Category switches |
 | [`GET /v1/rules/status`](#rules) | Loaded rule version |
+| [`GET /v1/rules/versions`](#review-and-activate-rules) | Source, active and retained digests |
+| [`POST /internal/rules/preview`](#review-and-activate-rules) | Compare rules before publication |
+| [`POST /internal/rules/simulate`](#request-rule-simulation) | Test an anonymized request against candidate exclusions |
+| [`POST /internal/rules/activate`](#review-and-activate-rules) | Publish files or restore a retained set |
 | [`GET /v1/rate-limit`](#rate-limit) | Quota state |
 | [`GET /v1/bans`](#bans) | Active bans |
+| [`GET /v1/audit`](#management-audit) | Recent management requests, global administrator only |
 | [`POST /v1/bans`](#bans) | Ban an address |
 | [`DELETE /v1/bans`](#bans) | Remove a ban |
+| [`GET, POST, DELETE /internal/site-bans`](#site-bans) | Manage isolated site bans |
 | [`GET /v1/challenge`](#challenge) | Challenge statistics |
 | [`GET /v1/challenge/sites`](#challenge) | Per-site challenge state |
 | [`PUT /internal/challenge/sites`](#challenge) | Switch a site |
@@ -52,6 +59,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/maintenance`](#maintenance) | Global and site switches |
 | [`PUT /internal/maintenance`](#maintenance) | Change maintenance state |
 | [`POST /internal/identity/link`](#identity-link) | Vouch for a user's new address |
+| [`POST /internal/client-ip/resolve`](#client-ip-diagnostics) | Test a proxy chain without changing trust settings |
 | [`GET /v1/config`](#site-settings) | Live sites and the draft |
 | [`GET /v1/config/revisions`](#site-settings) | Published revisions |
 | [`GET /v1/config/revision`](#site-settings) | One revision with its sites |
@@ -113,9 +121,109 @@ A check is `ok`, `disabled`, `degraded`, `unavailable` or, for rules,
   "authenticated": true,
   "api_version": "v1",
   "access_key_id": "<access key>",
-  "permissions": ["data.read", "bans.write"]
+  "role": "admin",
+  "site": null,
+  "permissions": ["data.read", "bans.write", "sites.write", "rules.write"]
 }
 ```
+
+### Site access
+
+The primary key remains the global administrator. On the built-in management
+listener, give each additional credential one site and a role. Use a separate
+random secret for every credential. Keep secrets outside version control.
+
+```yaml
+data_api:
+  enabled: true
+  access_key: "${WAF_ACCESS_KEY}"
+  secret_key: "${WAF_SECRET_KEY}"
+  site_keys:
+    - site: shop
+      role: viewer
+      access_key: "${SHOP_VIEWER_KEY}"
+      secret_key: "${SHOP_VIEWER_SECRET}"
+    - site: shop
+      role: site_admin
+      access_key: "${SHOP_ADMIN_KEY}"
+      secret_key: "${SHOP_ADMIN_SECRET}"
+```
+
+Use an existing site with a lowercase challenge site ID. Remove its key
+assignments before removing or renaming the site. Restart all replicas when
+changing credentials. The signature format stays the same. Verification
+reports the key's own `role` and `site`.
+
+| Operation | viewer | site_admin |
+|---|---|---|
+| Read own events and history, including Ray searches | Yes | Yes |
+| Read own traffic buckets | Yes | Yes |
+| Read own maintenance, challenge and isolated bans | Yes | Yes |
+| Change own maintenance and challenge switches | No | Yes |
+| Add or remove isolated bans for own site | No | Yes |
+| Global data, configuration, rule changes and other sites | No | No |
+
+The server supplies the site for event and history queries when omitted.
+For other reads and the site ban endpoints include `?site=shop`. Use the
+body's `site` field for switch updates. Out-of-scope requests return 403.
+
+## Management audit
+
+`GET /v1/audit` returns up to 500 entries, newest first. The built-in
+listener records signed POST, PUT and DELETE requests, including previews,
+and permission denials after authentication. Each entry contains `at`
+(Unix seconds), `actor` (first 16 hexadecimal characters of SHA-256 of the
+access key ID), `role`, target `site` when available, `method`, `path` and
+HTTP `status`. The log omits request bodies, headers and query strings.
+
+`source` is `postgres` for shared history, `memory` for one process without
+database storage, or `fallback` for the local log during a database read
+failure. Global PostgreSQL retention applies. Writes are best effort and
+do not roll back the original operation. Check `write_errors` on each
+replica for missed database writes since startup. Invalid signatures and
+successful reads are outside this log.
+
+## Request rule simulation
+
+The main administrator can send a signed `POST /internal/rules/simulate` to the
+built-in engine. Use synthetic or sanitized data only.
+
+```json
+{
+  "site": "shop",
+  "method": "GET",
+  "target": "/catalog?q=books",
+  "headers": {"Accept": "application/json"},
+  "body": "",
+  "extra_exclusions": []
+}
+```
+
+The response contains the site's `mode` and the first request rule match
+(`rule`, `category`, `severity`) for `current` and `candidate`, or `null` for
+no match. Both runs use the same installed snapshot. The candidate appends
+the supplied exclusions. The endpoint accepts up to 64 KiB of JSON, 32
+headers and 16 additional exclusions. Cookie and authorization headers are
+refused. It never forwards traffic, changes policy or creates traffic events.
+The management audit records the operation. IP policies, routing, challenge,
+rate limits, response rules and streaming are outside this comparison.
+
+## Traffic
+
+`GET /v1/traffic?site=shop&minutes=15` returns the receiving replica's most
+recent 1–60 minute buckets (default 60), including the current minute.
+Site credentials are restricted to their site. Each key in `sites` is a site
+name. Within a site the keys are Unix minutes, then configured endpoint
+labels. `minute` is the server's current Unix minute.
+
+The longest matching `traffic_endpoints` prefix wins at a path segment
+boundary. The label `/` matches only the root. Unmatched paths use `other`.
+Counters include `requests`, `client_errors` (4xx), `server_errors` (5xx)
+and a non-cumulative `latency` histogram. Bucket upper bounds in milliseconds
+are in `latency_ms`. The last bucket is unbounded. A request counts when
+response headers are ready, including upstream wait and excluding subsequent
+streaming. Requests that fail site or client identification are excluded.
+The window survives site edits within the same process. A restart resets it.
 
 ## Statistics and runtime
 
@@ -214,6 +322,23 @@ Metric families: `waf_requests_total`, `waf_events_total`,
 }
 ```
 
+## Client IP diagnostics
+
+Send a signed `POST /internal/client-ip/resolve` with the direct socket peer
+and optional `forwarded_for` and `cf_connecting_ip` strings. For example:
+
+```json
+{"peer":"192.0.2.10","forwarded_for":"203.0.113.19, 192.0.2.1"}
+```
+
+With both proxies trusted, the result is
+`{"trusted_peer":true,"resolution":{"ip":"203.0.113.19","source":"x-forwarded-for","skipped_hops":1}}`.
+The source may also be `peer` or `cf-connecting-ip`. A null resolution
+means the proxy would reject the metadata. HTTP 400 indicates invalid input.
+The single-process WAF uses the same resolver as ingress. This endpoint
+does not inspect live packets or update any proxy list. It is unavailable
+with a separate client IP module.
+
 ## Events
 
 ### `GET /v1/events` and `GET /v1/history`
@@ -307,8 +432,36 @@ without it.
 ```
 
 `source_changed: true` means the local rule files differ from the active set; see
-[rule versions](../rules.md#rule-versions-with-postgresql). There is no endpoint
-to reload or roll back rules.
+[rule versions](../rules.md#rule-versions-with-postgresql).
+
+### Review and activate rules
+
+On the single-process proxy, `GET /v1/rules/versions` returns the active
+`digest`, `version`, the current on-disk `source_digest` (null if unreadable),
+`persistent` and a `history` array of up to five previous digests, newest
+first. With PostgreSQL, `version` is the shared version installed on this
+replica. Wait for a nonzero version before making changes.
+
+Send the following fields as JSON to `POST /internal/rules/preview`.
+
+| Field | Meaning |
+|---|---|
+| `base_digest`, `base_version` | Active digest and version returned by the versions endpoint |
+| `source` | True to publish the files on disk, false to restore a retained snapshot |
+| `digest` | Reviewed source digest or a retained digest |
+
+The response lists `changes` with a rule name, site (null for the core rules)
+and change type (`added`, `removed`, `changed`, `moved`). An empty list can
+mean only file formatting changed. To activate, submit the same selection to
+`POST /internal/rules/activate`. A successful response gives the new version
+and digest. A restore creates a new version. A stale selection returns 409,
+invalid rules return 422 and unavailable storage returns 503.
+
+With PostgreSQL, publication commits before the replicas poll. Check each
+replica's installed version and digest after publishing. Without PostgreSQL
+history is process-local and restarting reloads the rules from disk. Neither
+operation modifies the source files. To review every change before it becomes
+active, set `rule_reload_interval_seconds: 0` on every replica.
 
 ## Rate limit
 
@@ -387,6 +540,21 @@ Requires reputation (PostgreSQL); otherwise `503 Reputation is disabled`
 ```
 
 The answer is the same when the address was not banned.
+
+### Site bans
+
+For a site with [isolated reputation](../client-policies.md#site-reputation),
+use the following signed endpoints. The body and response formats match the
+shared ban operations above. Include the query string in the signature.
+
+| Method | Path |
+|---|---|
+| GET | `/internal/site-bans?site=shop` |
+| POST | `/internal/site-bans?site=shop` |
+| DELETE | `/internal/site-bans?site=shop&ip=203.0.113.10` |
+
+Unknown, shared and disabled sites return 404. The endpoints require the
+built-in reputation service. `/v1/bans` always targets the shared list.
 
 ## Challenge
 

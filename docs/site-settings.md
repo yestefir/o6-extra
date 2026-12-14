@@ -4,6 +4,13 @@ Sites can be edited from the console (**Siteler**) or the
 [management API](api/management-api.md#site-settings) while the proxy runs.
 This replaces editing `waf.yml` and restarting for the settings below.
 
+The main management key opens the full editor. With a
+[site key](api/management-api.md#site-access), the console shows the assigned
+site, its events and its review queue. Viewers have read access. Site
+administrators can switch maintenance or browser verification for that site
+and manage its isolated IP bans. The site maintenance switch shows the local
+setting. A global maintenance window may still be active.
+
 ## Draft, publish, restore
 
 1. **Draft.** An edit is saved as a draft. Saving checks it with the rules used at
@@ -20,11 +27,19 @@ with; new requests use the new ones.
 
 ## What applies at once
 
+Open **Sites → Site policies** in the selected site's editor to change
+inspection paths, IP lists, categories, reputation, the challenge profile
+and event retention. A custom list with no lines clears the inherited list.
+Choose **Global default** to restore inheritance. Save to the draft and
+review the change before publishing.
+
 Everything on a site: `hosts`, `upstream`, `mode`, `allowed_methods`,
 `allowed_paths`, `ws_upstream`, `ws_routes`, body and concurrency limits,
 `identity`, and adding or removing a site that uses an address already served.
-`exclusions` and `rate_limit_profiles` can also be saved and published as site
-fields through the management API. Omit either field to use the global list.
+`paths`, `rules`, `ip_filter`, `reputation`, `challenge_profile`,
+`event_retention_days`, `exclusions` and `rate_limit_profiles` can also be
+saved and published as site fields through the management API. Omit a field
+to use its global setting.
 
 The challenge and maintenance switches in the console are separate and also apply
 at once; they never needed a draft.

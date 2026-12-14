@@ -2,15 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Activity, ArrowUpRight, Blocks, CircleHelp,
-  Clock3, Eye, EyeOff, Fingerprint, Gauge, KeyRound, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, Moon, RefreshCw, Search, Server, Settings2, Sun,
-  ShieldAlert, ShieldCheck, SlidersHorizontal, Waves, X,
+  Clock3, Eye, EyeOff, Fingerprint, Gauge, History, KeyRound, LayoutDashboard,
+  LockKeyhole, LogOut, Menu, Moon, RefreshCw, Server, Settings2, Sun,
+  ShieldAlert, ShieldCheck, SlidersHorizontal, X,
 } from '@lucide/vue'
 import type { Overview } from '../../server/utils/waf'
 
 const { t, formatLocale, translateError } = useConsoleLocale()
 
-type View = 'overview' | 'traffic' | 'sites' | 'protection' | 'settings'
+type View = 'overview' | 'traffic' | 'reviews' | 'ruleVersions' | 'sites' | 'protection' | 'settings' | 'auditLog'
 const view = ref<View>('overview')
 const accessKey = ref('')
 const secretKey = ref('')
@@ -31,23 +31,32 @@ if (authenticated.value) {
 }
 let refreshTimer: number | undefined
 
-const nav = [
+const navigation = [
   { id: 'overview' as const, icon: LayoutDashboard },
   { id: 'traffic' as const, icon: Activity },
+  { id: 'reviews' as const, icon: ShieldAlert },
+  { id: 'ruleVersions' as const, icon: Blocks },
   { id: 'sites' as const, icon: Server },
   { id: 'protection' as const, icon: ShieldCheck },
+  { id: 'auditLog' as const, icon: History },
   { id: 'settings' as const, icon: SlidersHorizontal },
 ]
+const scope = computed(() => data.value?.scope)
+const nav = computed(() => data.value && !scope.value ? navigation :
+  navigation.filter(item => ['overview', 'traffic', 'reviews'].includes(item.id)))
+watch(nav, items => {
+  if (!items.some(item => item.id === view.value)) view.value = 'overview'
+})
 const pageTitle = computed(() => t(view.value))
 const readiness = computed(() => data.value?.readiness?.ready === true)
-const partialOverview = computed(() => data.value && Object.values(data.value).includes(null))
+const partialOverview = computed(() => !scope.value && data.value && Object.values(data.value).includes(null))
 const rateLimitLabel = computed(() => {
   const enabled = data.value?.rateLimit?.enabled
   return typeof enabled === 'boolean' ? t(enabled ? 'enabled' : 'disabled') : '—'
 })
 const requestTotal = computed(() => numberAt(data.value?.stats, 'stats.total_requests', 'total_requests'))
 const eventTotal = computed(() => numberAt(data.value?.stats, 'stats.total_events', 'total_events'))
-const mode = computed(() => String(data.value?.stats.mode ?? '—'))
+const mode = computed(() => String(data.value?.stats?.mode ?? '—'))
 const modeLabel = computed(() => {
   const value = mode.value.toLowerCase()
   return value === 'block' || value === 'monitor' ? t(value) : mode.value
@@ -72,6 +81,7 @@ async function connect() {
       method: 'POST',
       body: { accessKey: accessKey.value, secretKey: secretKey.value },
     })
+    view.value = 'overview'
     authenticated.value = true
     secretKey.value = ''
     accessKey.value = ''
@@ -90,7 +100,9 @@ async function refresh() {
   if (!authenticated.value || busy.value) return
   busy.value = true
   try {
-    data.value = await $fetch<Overview>('/api/overview')
+    const overview = await $fetch<Overview>('/api/overview')
+    if (!authenticated.value) return
+    data.value = overview
     lastUpdated.value = new Date()
     error.value = ''
   } catch (reason) {
@@ -100,6 +112,7 @@ async function refresh() {
       refreshTimer = undefined
       authenticated.value = false
       data.value = null
+      clearNuxtData()
     }
     error.value = readConsoleError(reason)
   } finally {
@@ -112,6 +125,7 @@ async function disconnect() {
   try { await $fetch('/api/auth/logout', { method: 'POST' }) } catch { /* cookie expires at session end */ }
   authenticated.value = false
   data.value = null
+  clearNuxtData()
   accessKey.value = ''
   secretKey.value = ''
   error.value = ''
@@ -171,7 +185,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar" :class="{ 'sidebar-open': sidebarOpen }">
       <div class="sidebar-brand"><span class="brand-mark"><img class="brand-symbol" src="/brand/o6-extra-mark.svg" alt="" /></span><span>o6-extra<span class="brand-muted">/</span>WAF</span><button :aria-label="t('closeMenu')" class="mobile-close" @click="sidebarOpen = false"><X :size="18" /></button></div>
       <nav class="side-nav">
-        <button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" @click="view = item.id; sidebarOpen = false"><component :is="item.icon" :size="18" /><span>{{ t(item.id) }}</span><span v-if="item.id === 'overview' && !readiness" class="nav-alert"></span></button>
+        <button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" @click="view = item.id; sidebarOpen = false"><component :is="item.icon" :size="18" /><span>{{ t(item.id) }}</span><span v-if="item.id === 'overview' && !scope && !readiness" class="nav-alert"></span></button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-bottom"><button @click="disconnect"><LogOut :size="16" /> {{ t('signOut') }}</button></div>
@@ -183,7 +197,8 @@ onBeforeUnmount(() => {
         <div class="page-heading"><div><h1>{{ pageTitle }}</h1></div><div class="heading-actions"><span class="updated-label"><Clock3 :size="14" /> {{ lastUpdated?.toLocaleTimeString(formatLocale) ?? '—' }}</span><button class="secondary-button" :disabled="busy" @click="refresh"><RefreshCw :size="15" :class="{ spin: busy }" /> {{ t('refresh') }}</button></div></div>
         <div v-if="error" class="connection-warning"><ShieldAlert :size="17" /><span>{{ translateError(error) }}</span><button @click="refresh">{{ t('retry') }}</button></div>
         <div v-else-if="partialOverview" class="connection-warning" role="status"><ShieldAlert :size="17" /><span>{{ t('partialOverview') }}</span><button @click="refresh">{{ t('retry') }}</button></div>
-        <template v-if="view === 'overview'">
+        <SiteOverview v-if="view === 'overview' && scope" :scope="scope" :updated="lastUpdated" />
+        <template v-else-if="view === 'overview'">
           <div class="metric-grid">
             <article class="metric-card"><div class="metric-top"><span class="metric-icon blue"><Activity :size="18" /></span><span class="metric-caption">{{ t('totalRequests') }}</span></div><div class="metric-value">{{ requestTotal }}</div><div class="metric-foot"><span class="neutral-trend">{{ t('sinceStartup') }}</span></div></article>
             <article class="metric-card"><div class="metric-top"><span class="metric-icon red"><ShieldAlert :size="18" /></span><span class="metric-caption">{{ t('eventTotal') }}</span></div><div class="metric-value">{{ eventTotal }}</div><div class="metric-foot"><span class="neutral-trend">{{ t('recordedEvents') }}</span></div></article>
@@ -192,12 +207,25 @@ onBeforeUnmount(() => {
           </div>
           <div class="content-grid"><section class="panel events-panel"><div class="panel-heading"><div><h2>{{ t('recentEvents') }}</h2></div><button class="text-button" @click="view = 'traffic'">{{ t('allEvents') }} <ArrowUpRight :size="15" /></button></div><div v-if="data?.events?.length" class="event-list"><div v-for="(event, index) in data.events" :key="String(eventField(event, 'id') ?? index)" class="event-row"><span class="event-icon" :class="String(eventField(event, 'severity') ?? 'medium').toLowerCase()"><ShieldAlert :size="16" /></span><div class="event-main"><b>{{ textValue(eventField(event, 'category'), t('wafEvent')) }}</b><span>{{ textValue(eventField(event, 'ip'), t('unknownIp')) }} <i>·</i> {{ textValue(eventField(event, 'site'), t('unknownSite')) }}</span></div><span class="event-severity" :class="String(eventField(event, 'severity') ?? 'medium').toLowerCase()">{{ textValue(eventField(event, 'severity'), 'INFO') }}</span><span class="event-time">{{ textValue(eventField(event, 'created_at') ?? eventField(event, 'time'), '—') }}</span></div></div><div v-else class="empty-state"><div><ShieldCheck :size="22" /></div><b>{{ t(data?.events === null ? 'eventsUnavailable' : 'noEvents') }}</b></div></section>
             <section class="panel health-panel"><div class="panel-heading"><h2>{{ t('serviceHealth') }}</h2></div><div class="health-score"><div class="health-ring" :class="{ degraded: !readiness }"><div><b>{{ readiness ? 'OK' : '—' }}</b></div></div><div class="health-copy"><b>{{ readiness ? t('healthy') : t('reviewNeeded') }}</b></div></div><div class="health-divider"></div><div class="health-row"><span class="health-icon"><Server :size="15" /></span><span>{{ t('wafEngine') }}</span><b :class="readiness ? 'health-ok' : 'health-bad'">{{ readiness ? t('active') : t('degraded') }}</b></div><div class="health-row"><span class="health-icon"><Blocks :size="15" /></span><span>{{ t('ruleEngine') }}</span><b class="health-neutral">{{ textValue(data?.rules?.status, data?.rules ? t('connected') : '—') }}</b></div><div class="health-row"><span class="health-icon"><Gauge :size="15" /></span><span>{{ t('rateLimiter') }}</span><b class="health-neutral">{{ rateLimitLabel }}</b></div><button class="health-detail" @click="view = 'protection'">{{ t('protectionDetails') }} <ArrowUpRight :size="14" /></button></section></div>
-          <div class="bottom-grid"><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('trafficChart') }}</h2></div></div><div class="telemetry-empty"><Waves :size="28"/><span>{{ t('noData') }}</span></div></section><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('connection') }}</h2></div></div><div class="monitor-summary"><span class="status-indicator" :class="readiness ? '' : 'offline'"></span><div><b>{{ lastUpdated?.toLocaleString(formatLocale) ?? '—' }}</b><small>{{ t('refreshInterval') }}</small></div></div><div class="monitor-summary"><Server :size="16"/><div><b>{{ t('privateApi') }}</b></div></div><div class="monitor-summary"><Gauge :size="16"/><div><b>{{ modeLabel }}</b></div></div></section></div>
+          <div class="bottom-grid"><TrafficPanel :updated="lastUpdated" compact /><section class="panel telemetry-panel"><div class="panel-heading"><div><h2>{{ t('connection') }}</h2></div></div><div class="monitor-summary"><span class="status-indicator" :class="readiness ? '' : 'offline'"></span><div><b>{{ lastUpdated?.toLocaleString(formatLocale) ?? '—' }}</b><small>{{ t('refreshInterval') }}</small></div></div><div class="monitor-summary"><Server :size="16"/><div><b>{{ t('privateApi') }}</b></div></div><div class="monitor-summary"><Gauge :size="16"/><div><b>{{ modeLabel }}</b></div></div></section></div>
         </template>
-        <template v-else-if="view === 'traffic'"><section class="panel full-panel"><div class="panel-heading"><h2>{{ t('securityEvents') }}</h2><button class="secondary-button" @click="refresh"><RefreshCw :size="15" /> {{ t('refresh') }}</button></div><div v-if="data?.events?.length" class="event-list event-list-large"><div v-for="(event, index) in data.events" :key="String(eventField(event, 'id') ?? index)" class="event-row"><span class="event-icon medium"><ShieldAlert :size="16" /></span><div class="event-main"><b>{{ textValue(eventField(event, 'category'), t('wafEvent')) }}</b><span>{{ textValue(eventField(event, 'ip'), t('unknownIp')) }} <i>·</i> {{ textValue(eventField(event, 'site'), t('unknownSite')) }}</span></div><span class="event-severity medium">{{ textValue(eventField(event, 'severity'), 'INFO') }}</span><span class="event-time">{{ textValue(eventField(event, 'created_at') ?? eventField(event, 'time'), '—') }}</span></div></div><div v-else class="empty-state"><div><Search :size="21" /></div><b>{{ t(data?.events === null ? 'eventsUnavailable' : 'noEventRecords') }}</b></div></section></template>
+        <template v-else-if="view === 'traffic'">
+          <TrafficPanel :updated="lastUpdated" />
+          <EventExplorer :updated="lastUpdated" :site="scope?.site" />
+        </template>
+        <MatchReview v-else-if="view === 'reviews'" :updated="lastUpdated" />
+        <ManagementAudit v-else-if="view === 'auditLog'" :updated="lastUpdated" />
+        <template v-else-if="view === 'ruleVersions'">
+          <RuleVersions :updated="lastUpdated" />
+          <RuleSimulator :sites="Object.keys(data?.rules?.site_rules ?? {})" />
+        </template>
         <template v-else-if="view === 'sites'"><SitesPanel /></template>
         <template v-else-if="view === 'protection'"><h2 class="page-section-title">{{ t('protectionServices') }}</h2><div class="protection-grid"><article class="panel protection-card"><div class="protection-title"><span class="metric-icon green"><ShieldCheck :size="18" /></span><div><b>{{ t('wafEngine') }}</b></div><span class="service-badge" :class="readiness ? 'good' : 'bad'">{{ readiness ? t('active') : t('degraded') }}</span></div><p>{{ t('wafEngineDescription') }}</p><div class="protection-meta"><span>{{ t('operatingMode') }}</span><b>{{ modeLabel }}</b></div></article><article class="panel protection-card"><div class="protection-title"><span class="metric-icon violet"><Blocks :size="18" /></span><div><b>{{ t('ruleEngine') }}</b></div><span class="service-badge" :class="data?.rules ? 'good' : 'muted'">{{ data?.rules ? t('connected') : '—' }}</span></div><p>{{ t('rulesDescription') }}</p><div class="protection-meta"><span>{{ t('status') }}</span><b>{{ textValue(data?.rules?.status, '—') }}</b></div></article><article class="panel protection-card"><div class="protection-title"><span class="metric-icon orange"><Gauge :size="18" /></span><div><b>{{ t('rateLimiter') }}</b></div><span class="service-badge" :class="data?.rateLimit?.enabled === true ? 'good' : 'muted'">{{ rateLimitLabel }}</span></div><p>{{ t('rateLimiterDescription') }}</p><div class="protection-meta"><span>{{ t('backend') }}</span><b>{{ textValue(data?.rateLimit?.backend, '—') }}</b></div></article></div><SiteSwitches /></template>
         <template v-else><section class="panel settings-panel"><div class="panel-heading"><h2>{{ t('wafSettings') }}</h2></div><div class="settings-notice"><Settings2 :size="19"/><div><b>{{ t('siteSettingsLocation') }}</b><span>{{ t('siteSettingsDescription') }}</span></div></div><div class="settings-row"><div><b>WAF API</b><span>{{ t('internalApiDescription') }}</span></div><code>{{ t('internal') }}</code></div><div class="settings-row"><div><b>{{ t('apiVersion') }}</b></div><code>v1</code></div><div class="settings-row"><div><b>{{ t('credentials') }}</b><span>{{ t('encryptedSession') }}</span></div><span class="credential-status"><LockKeyhole :size="14"/> {{ t('active') }}</span></div><button class="danger-button" @click="disconnect"><LogOut :size="15"/> {{ t('signOut') }}</button></section></template>
+        <template v-if="view === 'protection' && !scope">
+          <ServiceDetails :updated="lastUpdated" />
+          <IpDiagnostics />
+        </template>
       </div>
     </section>
   </main>

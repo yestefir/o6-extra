@@ -4,6 +4,7 @@ impl Database {
     pub fn start(
         options: ConnectionOptions,
         cfg: &config::Postgres,
+        sites: &[config::Site],
         retry_connection: bool,
     ) -> (Arc<Self>, Writer) {
         let ping_timeout = options.ping_timeout;
@@ -45,6 +46,7 @@ impl Database {
         let (startup_tx, startup_rx) = oneshot::channel();
         let db = Arc::new(Self {
             pool,
+            retention: arc_swap::ArcSwap::from_pointee(retention::Retention::from_sites(sites)),
             max_connections,
             min_idle_connections,
             health_check_period,
@@ -326,11 +328,16 @@ impl Database {
         sqlx::raw_sql("SET LOCAL statement_timeout = '30s';")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM waf_events WHERE ts < now() - make_interval(days => $1)")
-            .bind(retention_days)
-            .execute(&mut *tx)
+        self.retention
+            .load_full()
+            .purge_events(&mut tx, retention_days)
             .await?;
         tx.commit().await?;
+
+        sqlx::query("DELETE FROM waf_management_audit WHERE recorded_at < now() - make_interval(days => $1)")
+            .bind(retention_days)
+            .execute(&self.pool)
+            .await?;
 
         let mut tx = self.pool.begin().await?;
         sqlx::raw_sql("SET LOCAL statement_timeout = '30s';")

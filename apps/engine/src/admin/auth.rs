@@ -5,10 +5,15 @@ pub(crate) fn callback_options(cfg: &Config) -> Result<Option<IdentityCallback>,
         let callback = std::env::var("WAF_CALLBACK_TOKEN")
             .ok()
             .filter(|token| !token.is_empty());
-        if callback
-            .as_deref()
-            .is_some_and(|token| !valid_admin_token(token) || token == cfg.data_api.secret_key)
-        {
+        if callback.as_deref().is_some_and(|token| {
+            !valid_admin_token(token)
+                || token == cfg.data_api.secret_key
+                || cfg
+                    .data_api
+                    .site_keys
+                    .iter()
+                    .any(|key| key.secret_key == token)
+        }) {
             return Err("WAF_CALLBACK_TOKEN must be a separate token of at least 32 bytes");
         }
     }
@@ -46,16 +51,29 @@ pub(super) async fn authorize(
     request: Request,
     next: Next,
 ) -> Response {
-    match verify_signature(&state, request).await {
-        Ok(request) => next.run(request).await,
-        Err(response) => response,
+    let (request, permitted, entry) = match verify_signature(&state, request).await {
+        Ok(verified) => verified,
+        Err(response) => return response,
+    };
+    let response = if permitted {
+        next.run(request).await
+    } else {
+        api_error(StatusCode::FORBIDDEN, "outside site permissions")
+    };
+    if let Some(mut entry) = entry {
+        entry.status = response.status().as_u16();
+        state
+            .audit
+            .record(state.events.database.as_deref(), entry)
+            .await;
     }
+    response
 }
 
 pub(super) async fn verify_signature(
     state: &AdminState,
     request: Request,
-) -> Result<Request, Response> {
+) -> Result<(Request, bool, Option<audit::Entry>), Response> {
     let headers = request.headers();
     let authorization = single_header(headers, header::AUTHORIZATION.as_str())
         .and_then(|value| value.to_str().ok())
@@ -65,7 +83,10 @@ pub(super) async fn verify_signature(
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
     let (access_key, signature) = (access_key.to_owned(), signature.to_owned());
-    if access_key != state.access_key || !valid_hex(&signature, 64) {
+    let Some(account) = state.accounts.get(&access_key) else {
+        return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    if !valid_hex(&signature, 64) {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     let Some(date) = single_header(headers, "x-waf-date")
@@ -95,7 +116,7 @@ pub(super) async fn verify_signature(
     else {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     let body = match tokio::time::timeout(
         state.request_body_timeout,
         to_bytes(body, state.signed_body_limit),
@@ -137,7 +158,7 @@ pub(super) async fn verify_signature(
     let Some(signature_bytes) = decode_hex(&signature) else {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
-    if hmac::verify(&state.signing_key, canonical.as_bytes(), &signature_bytes).is_err() {
+    if hmac::verify(&account.signing_key, canonical.as_bytes(), &signature_bytes).is_err() {
         return Err(api_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
     match claim_nonce(state, &access_key, &nonce).await {
@@ -150,7 +171,15 @@ pub(super) async fn verify_signature(
             ));
         }
     }
-    Ok(Request::from_parts(parts, Body::from(body)))
+    let permitted = account.principal.permits(&parts.method, &parts.uri, &body);
+    let entry = (!permitted || !matches!(parts.method, http::Method::GET | http::Method::HEAD))
+        .then(|| audit::Entry::new(&account.principal, &parts, &body));
+    parts.extensions.insert(account.principal.clone());
+    Ok((
+        Request::from_parts(parts, Body::from(body)),
+        permitted,
+        entry,
+    ))
 }
 
 pub(super) fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a HeaderValue> {

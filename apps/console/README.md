@@ -51,6 +51,7 @@ node --env-file=.env .output/server/index.mjs
 | Variable | Default | Description |
 |---|---|---|
 | `NUXT_WAF_API_URL` | `http://127.0.0.1:9090` | Private address of the WAF management API |
+| `NUXT_WAF_REPLICAS` | empty | Additional trusted management origins for health comparisons, e.g. `east=https://east.internal:9090,west=https://west.internal:9090` |
 | `NUXT_SESSION_PASSWORD` | required | Random secret of at least 32 bytes |
 
 ## Security model

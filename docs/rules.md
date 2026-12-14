@@ -122,14 +122,18 @@ active.
 
 ## Rule versions with PostgreSQL
 
-With PostgreSQL, replicas follow a shared active rule version. At startup the
-WAF publishes the validated local rules if the database is empty or its rule
-digest differs. An identical digest reuses the current version. This startup
-check also runs with `rule_reload_interval_seconds: 0`. When the proxy can start
-without PostgreSQL, it uses the validated local rules until it can connect and
-publish them. During later outages the last active set stays in use. Keep the
-same rule sources on every replica, including when restarting or rolling back
-a release.
+With PostgreSQL, the first replica seeds an empty database from its validated
+local rules. Replicas joining an existing deployment adopt the shared active
+version. Restarting a replica with different files no longer publishes them.
+This also applies when `rule_reload_interval_seconds: 0`. If the proxy starts
+without PostgreSQL, it uses validated local rules until it can connect and
+follow the shared version. During later outages the last active set stays in use.
+
+When upgrading, compare `source_digest` with `digest` in `/v1/rules/status`.
+If they differ, confirm which version you want to run. With file reload enabled,
+apply changes to a running replica after it has joined the shared version.
+Keep the same rule sources on every replica. Rolling back an image alone
+does not roll back the active rules.
 
 Later file changes are published after validation and a database transaction.
 Of concurrent publishers working from the same version, the first successful
@@ -139,11 +143,70 @@ database version.
 
 ## Checking the active rules
 
+In the console, open **Rule versions**. Choose **Compare** next to the files
+on disk or a saved version. Review changes to the base rules and each site
+overlay. **Publish** activates the local files and **Restore** activates a
+saved version. Both leave the files on disk untouched. The confirmation
+reports the version observed on the responding replica. Check every other
+replica before expanding traffic.
+
+Set `rule_reload_interval_seconds: 0` on all replicas if you want to review
+files before they become active. Otherwise the file watcher can publish
+independently. See [review and activate rules](api/management-api.md#review-and-activate-rules)
+for the signed API and conflict handling.
+
 - `GET /v1/rules` lists category switches.
 - `GET /v1/rules/status` reports versions, digests, reload counters and per-site
   rule counts.
 
 See the [management API](api/management-api.md#rules).
+
+## Stage a rollout
+
+Use [rollout_rules.py](api/examples/rollout_rules.py) with Python 3.10 or
+later. Each stage represents an independent deployment with its own rule
+storage. A process without PostgreSQL occupies a stage by itself. Within a
+shared deployment list each replica by its direct management URL. The first
+is the publisher. Do not use a load-balanced address or split one database
+across stages. The tool checks version agreement, not database identity.
+
+Set `rule_reload_interval_seconds: 0` on all replicas before staging the
+files. Use a separate monitor deployment for the trial. Keep the previous
+rules and sign requests with the management credentials in environment
+variables. For example, `TRIAL` selects `TRIAL_ACCESS_KEY` and
+`TRIAL_SECRET_KEY`. The default prefix is `WAF`.
+
+Create a local plan, replacing the placeholders with the full active and
+candidate SHA-256 digests from `GET /v1/rules/versions`:
+
+```json
+{
+  "base_digest": "<active digest>",
+  "target_digest": "<source digest>",
+  "stages": [
+    {"name": "trial", "replicas": [{"url": "https://trial.internal", "credentials": "TRIAL"}]},
+    {"name": "fleet", "replicas": [{"url": "https://a.internal"}, {"url": "https://b.internal"}]}
+  ]
+}
+```
+
+```sh
+python docs/api/examples/rollout_rules.py plan.json trial
+python docs/api/examples/rollout_rules.py plan.json trial --apply
+# Review monitor matches and the agreed latency and error thresholds first.
+python docs/api/examples/rollout_rules.py plan.json fleet
+python docs/api/examples/rollout_rules.py plan.json fleet --apply
+# If needed, restore the retained base snapshot, one stage at a time.
+python docs/api/examples/rollout_rules.py plan.json fleet --rollback --apply
+```
+
+Without `--apply`, the command only previews the selected change. Promotion
+requires the preceding stages to be ready and running the target digest.
+Each publication checks the base version, file digests and previews, then
+waits for all listed replicas in that stage to report the same new version.
+If verification fails after the write, inspect the actual versions before
+retrying or rolling back. Traffic weighting and the observation window
+remain under the operator's control.
 
 ## Attack playbooks
 

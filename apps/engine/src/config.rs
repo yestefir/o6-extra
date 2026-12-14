@@ -134,6 +134,34 @@ impl Default for Reputation {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SiteReputation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_ban: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_hours: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ban_hours: Option<i32>,
+}
+
+impl SiteReputation {
+    pub fn effective(&self, global: &Reputation) -> Reputation {
+        Reputation {
+            enabled: self.enabled.unwrap_or(true),
+            auto_ban: self.auto_ban.unwrap_or(global.auto_ban),
+            window_hours: self.window_hours.unwrap_or(global.window_hours),
+            threshold: self.threshold.unwrap_or(global.threshold),
+            ban_hours: self.ban_hours.unwrap_or(global.ban_hours),
+            ..global.clone()
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Postgres {
@@ -202,6 +230,23 @@ pub struct DataApi {
     pub listen: String,
     pub access_key: String,
     pub secret_key: String,
+    pub site_keys: Vec<SiteKey>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteKey {
+    pub site: String,
+    pub role: SiteRole,
+    pub access_key: String,
+    pub secret_key: String,
+}
+
+#[derive(Clone, Copy, Deserialize, serde::Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteRole {
+    Viewer,
+    SiteAdmin,
 }
 
 impl Default for DataApi {
@@ -211,6 +256,7 @@ impl Default for DataApi {
             listen: "127.0.0.1:9090".into(),
             access_key: String::new(),
             secret_key: String::new(),
+            site_keys: Vec::new(),
         }
     }
 }
@@ -220,26 +266,32 @@ impl DataApi {
         if !self.enabled {
             return Ok(None);
         }
-        if !(16..=128).contains(&self.access_key.len())
-            || !self
-                .access_key
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        {
-            return Err("data_api.enabled requires a 16..128 character access_key using letters, digits, _ or -".into());
-        }
-        if !(32..=256).contains(&self.secret_key.len())
-            || self.secret_key.trim() != self.secret_key
-            || self.secret_key.contains("${")
-            || self
-                .secret_key
-                .bytes()
-                .any(|byte| byte.is_ascii_whitespace())
-        {
-            return Err(
-                "data_api.enabled requires a secret_key of at least 32 bytes without whitespace"
-                    .into(),
-            );
+        let mut keys = std::collections::HashSet::new();
+        let mut secrets = std::collections::HashSet::new();
+        for (key, secret) in std::iter::once((&self.access_key, &self.secret_key)).chain(
+            self.site_keys
+                .iter()
+                .map(|entry| (&entry.access_key, &entry.secret_key)),
+        ) {
+            if !keys.insert(key) || !secrets.insert(secret) {
+                return Err("data_api requires distinct access keys and secrets".into());
+            }
+            if !(16..=128).contains(&key.len())
+                || !key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            {
+                return Err("data_api.enabled requires a 16..128 character access_key using letters, digits, _ or -".into());
+            }
+            if !(32..=256).contains(&secret.len())
+                || secret.trim() != secret
+                || secret.contains("${")
+                || secret.bytes().any(|byte| byte.is_ascii_whitespace())
+            {
+                return Err(
+                    "data_api secret_key must be at least 32 bytes without whitespace".into(),
+                );
+            }
         }
         let listen = self.listen.trim();
         let addr = if listen.starts_with(':') {
@@ -290,6 +342,32 @@ pub struct IpFilter {
     pub block_empty_user_agent: bool,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SiteIpFilter {
+    #[serde(
+        deserialize_with = "optional_networks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub allow: Option<Vec<IpNet>>,
+    #[serde(
+        deserialize_with = "optional_networks",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub block: Option<Vec<IpNet>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block_empty_user_agent: Option<bool>,
+}
+
+fn optional_networks<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<IpNet>>, D::Error> {
+    Option::<Vec<String>>::deserialize(d)?
+        .map(|values| waf::client_ip::parse_networks(&values))
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 #[derive(Clone, Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
@@ -299,6 +377,18 @@ pub struct Site {
     /// Overrides the global `mode` for this site.
     pub mode: Option<Mode>,
     pub rules_overlay_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paths: Option<crate::path_policy::SitePaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_filter: Option<SiteIpFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reputation: Option<SiteReputation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_retention_days: Option<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub traffic_endpoints: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub rules: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exclusions: Option<Vec<Exclusion>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -331,7 +421,17 @@ pub struct Site {
     pub max_concurrent_requests: Option<usize>,
     #[serde(default)]
     pub challenge: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub challenge_profile: Option<crate::challenge::Profile>,
     pub identity: Option<bool>,
+}
+
+impl Site {
+    pub fn categories(&self, defaults: &HashMap<String, bool>) -> HashMap<String, bool> {
+        let mut categories = defaults.clone();
+        categories.extend(self.rules.clone());
+        categories
+    }
 }
 
 fn default_allowed_methods() -> Vec<String> {

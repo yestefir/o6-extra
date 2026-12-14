@@ -216,7 +216,6 @@ impl<'a> Exchange<'a> {
         forwarded_proto: &HeaderValue,
     ) -> Stage<()> {
         let &Exchange {
-            state,
             site,
             mode,
             modules,
@@ -226,7 +225,7 @@ impl<'a> Exchange<'a> {
         let audit = &self.audit;
         if modules.is_none()
             && scope.category_enabled("path_shield")
-            && let Some(response) = state
+            && let Some(response) = site
                 .shield_response(
                     mode,
                     &audit,

@@ -113,7 +113,7 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 enum ProofMode {
     #[default]
@@ -137,6 +137,32 @@ impl ProofMode {
     }
     fn satisfies(self, required: Self) -> bool {
         self == required || self == Self::Interactive
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Profile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    difficulty: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<ProofMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttl_seconds: Option<i64>,
+}
+
+impl Profile {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+        if self
+            .difficulty
+            .is_some_and(|value| !(1..=20).contains(&value))
+            || self
+                .ttl_seconds
+                .is_some_and(|value| !(1..=2_591_940).contains(&value))
+        {
+            return Err("invalid site challenge difficulty or TTL");
+        }
+        Ok(())
     }
 }
 
@@ -234,6 +260,7 @@ pub struct Challenge {
     difficulty: u32,
     mode: ProofMode,
     ttl: i64,
+    max_ttl: i64,
     trust_ttl: i64,
     always: bool,
     exempt_paths: AllowedPaths,

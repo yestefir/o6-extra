@@ -54,6 +54,7 @@ pub struct ModularParts {
 
 /// What lives across a settings change.
 pub struct Shared {
+    pub audit: Arc<admin::audit::Log>,
     pub redis_state: Option<redis_state::Store>,
     pub identity: Option<Arc<waf::identity::Service>>,
     pub crawler: Option<Arc<crawler::Verifier>>,
@@ -231,6 +232,7 @@ pub async fn build(
         admin::router(
             cfg,
             admin::Services {
+                audit: shared.audit.clone(),
                 limiter: shared.limiter.clone(),
                 events: shared.events.clone(),
                 rules: rules.clone(),
@@ -254,6 +256,12 @@ pub async fn build(
             },
         )
     });
+    if let Some(store) = &shared.reputation {
+        store.configure_sites(&cfg.sites).await;
+    }
+    if let Some(database) = &shared.database {
+        database.configure_retention(&cfg.sites);
+    }
     let (stop, stopped) = watch::channel(false);
     let playbook_stop = stopped.clone();
     let known_rules = rules.clone();

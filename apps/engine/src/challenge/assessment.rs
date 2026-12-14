@@ -3,31 +3,29 @@ use super::*;
 impl Challenge {
     pub async fn assess(
         &self,
-        ip: IpAddr,
-        raw_ip: &str,
+        scope: &Scope,
         database: Option<&Database>,
         decision: &Decision,
     ) -> Result<Assessment, ()> {
-        self.assess_with_context(ip, raw_ip, database, decision, None)
+        self.assess_with_context(scope, database, decision, None)
             .await
     }
 
     pub async fn assess_with_context(
         &self,
-        ip: IpAddr,
-        raw_ip: &str,
+        scope: &Scope,
         database: Option<&Database>,
         decision: &Decision,
         context: Option<&CallContext>,
     ) -> Result<Assessment, ()> {
         let external = async {
             match &self.reputation {
-                Some(provider) => provider.lookup(ip).await,
+                Some(provider) => provider.lookup(scope.ip).await,
                 None => risk::Level::Clean,
             }
         };
         let (local, external) = tokio::join!(
-            self.risk_with_context(ip, raw_ip, database, context),
+            self.risk_with_context(scope.ip, &scope.raw_ip, database, context),
             external
         );
         let signal = local?;
@@ -52,7 +50,7 @@ impl Challenge {
             level,
             difficulty: decision.floor.max(base + level.extra_bits()).min(20),
             mode: if level == risk::Level::Clean {
-                self.mode
+                self.mode_for(&scope.site)
             } else {
                 ProofMode::Interactive
             },
@@ -143,7 +141,7 @@ impl Challenge {
 
     pub(super) fn risk_retention(&self) -> Duration {
         Duration::from_secs(
-            (self.ttl.max(self.risky_ttl).max(self.trust_ttl) + SKEW_MS / 1000).min(2_592_000)
+            (self.max_ttl.max(self.risky_ttl).max(self.trust_ttl) + SKEW_MS / 1000).min(2_592_000)
                 as u64,
         )
     }

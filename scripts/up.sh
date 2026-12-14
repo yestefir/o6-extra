@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
+prepare=false
+build_options=(--build)
+for option in "$@"; do
+  case "$option" in
+    --prepare) prepare=true ;;
+    --no-build) build_options=(--no-build --pull never) ;;
+    *) echo 'Usage: scripts/up.sh [--prepare] [--no-build]' >&2; exit 2 ;;
+  esac
+done
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
@@ -18,7 +28,7 @@ read_value() {
     return
   fi
   file_value="$(awk -v key="$name" 'index($0, key "=") == 1 { value = substr($0, length(key) + 2) } END { printf "%s", value }' "$env_file")"
-  printf '%s' "$file_value"
+  printf '%s' "${file_value%$'\r'}"
 }
 
 write_value() {
@@ -64,6 +74,7 @@ waf_port="$(read_value WAF_PORT)"
 { [[ "$session_password" =~ ^[A-Za-z0-9_-]+$ ]] && (( ${#session_password} >= 32 && ${#session_password} <= 256 )); } || { echo 'NUXT_SESSION_PASSWORD must be 32-256 URL-safe characters.' >&2; exit 1; }
 [[ "$console_enabled" == true || "$console_enabled" == false ]] || { echo 'CONSOLE_ENABLED must be true or false.' >&2; exit 1; }
 [[ "$console_host" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'CONSOLE_HOST must be a hostname without a port.' >&2; exit 1; }
+[[ "$waf_port" =~ ^[0-9]{1,5}$ ]] && (( 10#$waf_port >= 1 && 10#$waf_port <= 65535 )) || { echo 'WAF_PORT must be 1-65535.' >&2; exit 1; }
 
 write_value WAF_ACCESS_KEY "$access_key"
 write_value WAF_SECRET_KEY "$secret_key"
@@ -81,12 +92,17 @@ write_value WAF_UPSTREAM_URL "$upstream_url"
 write_value WAF_BIND "$waf_bind"
 write_value WAF_PORT "$waf_port"
 
-docker compose --env-file "$env_file" up --build -d waf
+docker compose --env-file "$env_file" --profile console config --quiet
+if [[ "$prepare" == true ]]; then
+  echo 'Prepared .env and validated Compose configuration. No services changed.'
+  exit 0
+fi
 if [[ "$console_enabled" == true ]]; then
-  docker compose --env-file "$env_file" --profile console up --build -d console
+  docker compose --env-file "$env_file" --profile console up "${build_options[@]}" --wait -d waf console
   printf '\no6-extra WAF: http://localhost:%s\no6-extra Console: http://%s:%s\n' \
     "$waf_port" "$console_host" "$waf_port"
 else
+  docker compose --env-file "$env_file" up "${build_options[@]}" --wait -d waf
   docker compose --env-file "$env_file" --profile console rm --stop --force console
   printf '\no6-extra WAF: http://localhost:%s\no6-extra Console: disabled\n' "$waf_port"
 fi

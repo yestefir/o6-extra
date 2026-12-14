@@ -28,6 +28,7 @@ use crate::{
 };
 
 pub mod rpc;
+pub mod traffic;
 
 const RING_SIZE: usize = 1000;
 const LOG_QUEUE: usize = 8192;
@@ -201,6 +202,7 @@ struct State {
 }
 
 pub struct Store {
+    pub traffic: traffic::Registry,
     state: Mutex<State>,
     requests: AtomicU64,
     log: Option<mpsc::Sender<Arc<Event>>>,
@@ -244,6 +246,7 @@ impl Store {
         };
         Ok((
             Self {
+                traffic: traffic::Registry::default(),
                 state: Mutex::new(State::default()),
                 requests: AtomicU64::new(0),
                 log,
@@ -343,13 +346,13 @@ impl Store {
         )
     }
 
-    pub fn record_auto_ban(&self, ip: IpAddr, reason: &str) {
+    pub fn record_auto_ban(&self, site: &str, ip: IpAddr, reason: &str) {
         self.add(Event {
             id: 0,
             time: OffsetDateTime::now_utc()
                 .format(&Rfc3339)
                 .unwrap_or_default(),
-            site: "-".into(),
+            site: site.into(),
             ip: ip.to_string(),
             method: String::new(),
             path: String::new(),

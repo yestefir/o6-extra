@@ -34,6 +34,7 @@ pub(super) fn rpc_status(error: Error) -> Status {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct SitePolicy {
+    pub profile: super::Profile,
     pub enabled: Option<bool>,
     pub always_challenge: Option<bool>,
     pub exempt_paths: Option<AllowedPaths>,
@@ -43,6 +44,7 @@ pub(super) struct SitePolicy {
 
 #[derive(Serialize)]
 pub(crate) struct SiteState {
+    pub profile: super::Profile,
     pub configured: Option<bool>,
     #[serde(rename = "override")]
     pub overridden: Option<bool>,

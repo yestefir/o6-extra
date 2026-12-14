@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -27,6 +29,19 @@ jobs:
       run:
         working-directory: apps/engine
     services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: waf
+          POSTGRES_PASSWORD: local-acceptance-only
+          POSTGRES_DB: replica_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waf -d replica_acceptance"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
       redis:
         image: redis:7-alpine
         ports:
@@ -46,16 +61,75 @@ jobs:
           targets: wasm32-wasip2
       - run: cargo fmt --all -- --check
       - run: cargo check --locked --bins
-      - name: Build example Wasm component
-        run: cargo build --locked --manifest-path examples/status-counter/Cargo.toml --release --target wasm32-wasip2 --target-dir target/plugin-examples
+      - name: Build example Wasm observers
+        run: |
+          cargo fmt --manifest-path examples/Cargo.toml --all -- --check
+          cargo build --locked --manifest-path examples/Cargo.toml --workspace --release --target wasm32-wasip2 --target-dir target/plugin-examples
+          mkdir -p target/observers
+          cp target/plugin-examples/wasm32-wasip2/release/status_counter.wasm target/observers/status-counter.wasm
+          cp target/plugin-examples/wasm32-wasip2/release/latency_counter.wasm target/observers/latency-counter.wasm
+          cp wit/plugin.wit target/observers/
+          cd target/observers
+          sha256sum *.wasm plugin.wit > SHA256SUMS
       - name: Run tests
         env:
-          WAF_TEST_PLUGIN_COMPONENT: target/plugin-examples/wasm32-wasip2/release/status_counter.wasm
+          WAF_TEST_PLUGIN_COMPONENT: target/observers/status-counter.wasm
+          WAF_TEST_LATENCY_COMPONENT: target/observers/latency-counter.wasm
         run: cargo test --locked
-      - name: Run Redis tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-observers-${{ github.sha }}
+          path: apps/engine/target/observers
+      - name: Check browser navigation and background requests through the proxy
+        run: |
+          cargo build --locked --bin waf
+          target/debug/waf --update-rules target/acceptance-rules --from rules-bundle
+          python ../../scripts/test_challenge.py target/debug/waf target/acceptance-rules
+      - name: Verify monitor mode preserves oversized responses and request flow
+        run: python ../../scripts/test_monitor_mode.py target/debug/waf target/acceptance-rules
+      - name: Verify proxy chain resolution and event attribution
+        run: python ../../scripts/test_client_ip.py target/debug/waf target/acceptance-rules
+      - name: Verify site policy isolation through publication and restore
+        run: python ../../scripts/test_site_policies.py target/debug/waf target/acceptance-rules
+      - name: Check site permissions at the management API
+        run: python ../../scripts/test_site_access.py target/debug/waf target/acceptance-rules
+      - name: Exercise schema upgrade, transaction rollback and dump recovery
+        run: python ../../scripts/test_migrations.py target/debug/waf target/acceptance-rules ${{ job.services.postgres.id }}
+      - name: Verify shared and per-site reputation policies
+        env:
+          WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres
+        run: python ../../scripts/test_site_reputation.py target/debug/waf
+      - name: Check rule publication and stale replica restarts
+        env:
+          WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/replica_acceptance
+        run: python ../../scripts/test_rule_replicas.py target/debug/waf
+      - name: Check monitor decisions on labelled request and response samples
+        run: |
+          python ../../scripts/replay_traffic.py target/debug/waf target/acceptance-rules tests/acceptance/traffic.json | tee target/traffic-report.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('apps/engine/target/traffic-report.json') != ''
+        with:
+          name: synthetic-traffic-report
+          path: apps/engine/target/traffic-report.json
+      - name: Run Redis and PostgreSQL tests
         env:
           WAF_TEST_REDIS_URL: redis://127.0.0.1:6379/
+          WAF_TEST_POSTGRES_URL: postgres://waf:local-acceptance-only@127.0.0.1:5432/postgres
         run: cargo test --locked -- --ignored
+      - name: Measure debug proxy smoke workload
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        run: python ../../scripts/benchmark_proxy.py target/debug/waf target/acceptance-rules --seconds 15 > target/proxy-performance.json
+      - name: Run the release proxy soak workload
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          cargo build --release --locked --bin waf
+          python ../../scripts/benchmark_proxy.py target/release/waf target/acceptance-rules --build release --seconds 300 > target/proxy-performance.json
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('apps/engine/target/proxy-performance.json') != ''
+        with:
+          name: proxy-performance-${{ github.sha }}
+          path: apps/engine/target/proxy-performance.json
 
   console:
     runs-on: ubuntu-latest
@@ -86,6 +160,12 @@ jobs:
           submodules: true
       - name: Build runtime image
         run: docker build --tag waf:ci .
+      - name: Check clean installs and console toggles with both setup scripts
+        run: |
+          docker tag waf:ci ghcr.io/yestefir/o6-extra:acceptance
+          docker build --tag ghcr.io/yestefir/o6-extra-console:acceptance ../console
+          python ../../scripts/test_install.py acceptance --shell bash
+          python ../../scripts/test_install.py acceptance --shell pwsh
       - name: Validate Compose configuration
         run: docker compose --env-file tests/acceptance/.env.fixture -f tests/acceptance/compose.yaml config > /dev/null
       - name: Start and probe two WAF replicas

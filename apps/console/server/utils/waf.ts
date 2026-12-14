@@ -1,7 +1,9 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 
 export type WafCredentials = { accessKey: string; secretKey: string }
+export type SiteAccess = { role: 'viewer' | 'site_admin'; site: string }
 export type Overview = {
+  scope?: SiteAccess
   stats: Record<string, unknown> | null
   readiness: Record<string, unknown> | null
   events: unknown[] | null
@@ -19,9 +21,10 @@ export async function wafCall(
   method: WafMethod,
   path: string,
   body = '',
+  replica?: URL,
 ): Promise<{ status: number; text: string }> {
   const config = useRuntimeConfig()
-  const base = new URL(config.wafApiUrl)
+  const base = replica ?? new URL(config.wafApiUrl)
   if (!['http:', 'https:'].includes(base.protocol)) {
     throw createError({ statusCode: 500, statusMessage: 'Invalid internal WAF API URL' })
   }
@@ -74,6 +77,11 @@ export async function wafRequest<T>(credentials: WafCredentials, path: string, a
 }
 
 export async function loadOverview(credentials: WafCredentials): Promise<Overview> {
+  const scope = await verifyCredentials(credentials)
+  if (scope) {
+    const events = await wafRequest<unknown[]>(credentials, '/v1/events?limit=8')
+    return { scope, events, stats: null, readiness: null, rules: null, rateLimit: null }
+  }
   const results = await Promise.allSettled([
     wafRequest<Record<string, unknown>>(credentials, '/v1/stats'),
     wafRequest<Record<string, unknown>>(credentials, '/v1/readyz', 503),
@@ -102,8 +110,13 @@ function available<T>(result: PromiseSettledResult<T>): T | null {
   return result.status === 'fulfilled' ? result.value : null
 }
 
-export async function verifyCredentials(credentials: WafCredentials): Promise<void> {
-  await wafRequest(credentials, '/v1/auth/verify')
+export async function verifyCredentials(credentials: WafCredentials): Promise<SiteAccess | undefined> {
+  const info = await wafRequest<{ site?: string; role?: string }>(credentials, '/v1/auth/verify')
+  if (!info.role || info.role === 'admin') return
+  if ((info.role === 'viewer' || info.role === 'site_admin') && info.site) {
+    return { role: info.role, site: info.site }
+  }
+  throw createError({ statusCode: 403, statusMessage: 'Unknown management role' })
 }
 
 export function sessionCredentials(value: unknown): WafCredentials | null {

@@ -97,6 +97,44 @@ impl Config {
         let mut names = std::collections::HashSet::new();
         let mut listens = std::collections::HashMap::<String, Vec<&str>>::new();
         for site in &mut self.sites {
+            if site.traffic_endpoints.len() > 32
+                || site.traffic_endpoints.iter().any(|path| {
+                    !path.starts_with('/')
+                        || path.len() > 160
+                        || path.contains(['?', '#'])
+                        || (path.len() > 1 && path.ends_with('/'))
+                        || crate::path_policy::canonical_path(path).is_none()
+                })
+            {
+                return Err(format!(
+                    "site {}: expected up to 32 canonical traffic endpoint prefixes",
+                    site.name
+                )
+                .into());
+            }
+            if let Some(days) = site.event_retention_days
+                && (days <= 0 || self.postgres.url.is_empty())
+            {
+                return Err(format!(
+                    "site {}: event_retention_days requires a positive value and postgres.url",
+                    site.name
+                )
+                .into());
+            }
+            if let Some(settings) = &site.reputation {
+                let policy = settings.effective(&self.reputation);
+                if (policy.enabled && !self.reputation.enabled)
+                    || !(1..=8760).contains(&policy.window_hours)
+                    || policy.threshold < 1
+                    || !(0..=8760).contains(&policy.ban_hours)
+                {
+                    return Err(format!(
+                        "site {}: invalid reputation settings or global reputation disabled",
+                        site.name
+                    )
+                    .into());
+                }
+            }
             if site.name.is_empty() || !names.insert(site.name.clone()) || site.listen.is_empty() {
                 return Err("unique site names and listen addresses required".into());
             }
@@ -158,7 +196,15 @@ impl Config {
             } else if !site.ws_routes.is_empty() {
                 return Err(format!("site {}: ws_routes requires ws_upstream", site.name).into());
             }
-            if site.challenge && !self.challenge.enabled() {
+            if let Some(profile) = &site.challenge_profile {
+                if !crate::challenge::valid_site_id(&site.name) {
+                    return Err(format!("invalid challenge site id: {}", site.name).into());
+                }
+                profile
+                    .validate()
+                    .map_err(|error| format!("site {}: {error}", site.name))?;
+            }
+            if (site.challenge || site.challenge_profile.is_some()) && !self.challenge.enabled() {
                 return Err(
                     format!("site {}: challenge requires challenge.enabled", site.name).into(),
                 );
@@ -207,6 +253,11 @@ impl Config {
             }
         }
         if let Some(admin) = self.data_api.address()? {
+            if self.data_api.site_keys.iter().any(|entry| {
+                !names.contains(&entry.site) || !crate::challenge::valid_site_id(&entry.site)
+            }) {
+                return Err("data_api.site_keys requires an existing lowercase site ID".into());
+            }
             if !admin.ip().is_loopback() && !self.tls.enabled {
                 return Err("data_api.listen requires TLS when bound outside loopback".into());
             }

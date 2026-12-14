@@ -32,9 +32,19 @@ still apply to them.
 For peers listed in `trusted_proxies`, repeated `X-Forwarded-For` fields are
 joined into one chain and resolved from right to left, at most 32 hops. A chain
 without a client address within 32 hops is rejected. For direct peers in
-`cloudflare_proxies`, a single valid `CF-Connecting-IP` takes priority;
-duplicated values are ignored. A trusted intermediate proxy may forward that
-header only when the chain yields no untrusted client address.
+`cloudflare_proxies`, a single valid `CF-Connecting-IP` takes priority.
+The built-in resolver rejects duplicate values from those peers. For a
+regular trusted proxy the resolver uses the chain even when that header
+is present. Both sets of trusted networks are skipped in the chain.
+
+For Cloudflare → Traefik → WAF, verify the actual socket peer and sanitized
+forwarding chain at the WAF. In **Protection → Client IP diagnostics**, try
+the observed values. If Traefik is a trusted peer and the chain contains
+`visitor, edge`, the edge must also be a known proxy for the visitor to
+be selected. Only configure networks verified for your deployment. If the
+chain omits the visitor, fix forwarding at the previous hop. Compare the
+result with a known test client's address in the event history and the
+application's `X-Real-IP` before changing production settings.
 
 Proxy networks cannot cover the whole IPv4 or IPv6 space. Trusted proxies must
 remove forwarding headers sent by clients and generate their own.

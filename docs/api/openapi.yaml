@@ -105,8 +105,294 @@ paths:
                   authenticated: { type: boolean }
                   api_version: { type: string }
                   access_key_id: { type: string }
+                  role: { enum: [admin, site_admin, viewer] }
+                  site: { type: [string, "null"] }
                   permissions: { type: array, items: { type: string } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/audit:
+    get:
+      tags: [events]
+      summary: Recent signed management operations and denials for global admins
+      operationId: listAudit
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Latest 500 entries in reverse chronological order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { enum: [postgres, memory, fallback] }
+                  write_errors: { type: integer }
+                  entries:
+                    type: array
+                    maxItems: 500
+                    items:
+                      type: object
+                      properties:
+                        at: { type: integer, description: Unix seconds }
+                        actor: { type: string, description: Access key fingerprint }
+                        role: { enum: [admin, site_admin, viewer] }
+                        site: { type: [string, "null"] }
+                        method: { type: string }
+                        path: { type: string }
+                        status: { type: integer }
+  /v1/traffic:
+    get:
+      tags: [events]
+      summary: Per-replica traffic and time to response headers
+      operationId: getTraffic
+      parameters:
+        - { name: site, in: query, schema: { type: string } }
+        - { name: minutes, in: query, schema: { type: integer, minimum: 1, maximum: 60, default: 60 } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Counters grouped by site, Unix minute and endpoint label
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  minute: { type: integer }
+                  minutes: { type: integer }
+                  latency_ms: { type: array, items: { type: integer } }
+                  sites:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          properties:
+                            requests: { type: integer }
+                            client_errors: { type: integer }
+                            server_errors: { type: integer }
+                            latency: { type: array, items: { type: integer }, description: Non-cumulative with overflow bucket }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /internal/client-ip/resolve:
+    post:
+      tags: [protection]
+      summary: Evaluate a hypothetical proxy chain with the current configuration
+      operationId: resolveClientIp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [peer]
+              properties:
+                peer: { type: string }
+                forwarded_for: { type: string }
+                cf_connecting_ip: { type: string }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: A null resolution indicates rejected metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trusted_peer: { type: boolean }
+                  resolution:
+                    type: [object, "null"]
+                    properties:
+                      ip: { type: string }
+                      source: { enum: [peer, x-forwarded-for, cf-connecting-ip] }
+                      skipped_hops: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /v1/rules/versions:
+    get:
+      tags: [rules]
+      summary: Active version, local sources and retained digests
+      operationId: listRuleVersions
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Version selection inputs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  digest: { type: string }
+                  version: { type: integer }
+                  source_digest: { type: [string, "null"] }
+                  persistent: { type: boolean }
+                  history: { type: array, items: { type: string } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /internal/rules/preview:
+    post:
+      tags: [rules]
+      summary: Compare the selected snapshot to active rules
+      operationId: previewRules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RuleSelection" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Changes by site and rule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        site: { type: [string, "null"] }
+                        name: { type: string }
+                        change: { enum: [added, removed, changed, moved] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: Stale base or unavailable selection }
+        "422": { description: Invalid rule snapshot }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /internal/rules/activate:
+    post:
+      tags: [rules]
+      summary: Publish local sources or restore a retained snapshot
+      operationId: activateRules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RuleSelection" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Accepted rule version
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  digest: { type: string }
+                  version: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: Stale base or unavailable selection }
+        "422": { description: Invalid rule snapshot }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /internal/rules/simulate:
+    post:
+      tags: [rules]
+      summary: Compare request matches without forwarding the sample
+      operationId: simulateRules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [site, method, target]
+              properties:
+                site: { type: string }
+                method: { type: string }
+                target: { type: string }
+                headers: { type: object, maxProperties: 32, additionalProperties: { type: string } }
+                body: { type: string }
+                extra_exclusions: { type: array, maxItems: 16, items: { type: object } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: First match before and after additional exclusions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mode: { $ref: "#/components/schemas/Mode" }
+                  current: { $ref: "#/components/schemas/RuleMatch" }
+                  candidate: { $ref: "#/components/schemas/RuleMatch" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { description: Simulation busy }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /internal/site-bans:
+    parameters:
+      - { name: site, in: query, required: true, schema: { type: string } }
+    get:
+      tags: [bans]
+      summary: Active bans
+      operationId: listSiteBans
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Active bans
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Ban" } }
+        "404": { description: Site does not use isolated reputation }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [bans]
+      summary: Ban an address
+      operationId: addSiteBan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip]
+              additionalProperties: false
+              properties:
+                ip: { type: string, description: IPv4 or IPv6 address }
+                reason: { type: string }
+                hours:
+                  type: integer
+                  minimum: 0
+                  maximum: 8760
+                  default: 0
+                  description: 0 is permanent
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Banned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BanResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: Site does not use isolated reputation }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      tags: [bans]
+      summary: Remove a ban
+      operationId: removeSiteBan
+      parameters:
+        - { name: ip, in: query, required: true, schema: { type: string } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Operation outside credential scope }
+        "200":
+          description: Removed, also when the address was not banned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BanResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: Site does not use isolated reputation }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/stats:
     get:
       tags: [runtime]
@@ -907,6 +1193,21 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    RuleSelection:
+      type: object
+      additionalProperties: false
+      required: [digest, source, base_digest, base_version]
+      properties:
+        digest: { type: string, pattern: "^[a-f0-9]{64}$" }
+        source: { type: boolean, description: True selects files and false selects retained history }
+        base_digest: { type: string, pattern: "^[a-f0-9]{64}$" }
+        base_version: { type: integer, minimum: 1 }
+    RuleMatch:
+      type: [object, "null"]
+      properties:
+        rule: { type: string }
+        category: { type: string }
+        severity: { type: string }
     Error:
       type: object
       required: [error]
@@ -1113,6 +1414,39 @@ components:
               path: { type: string }
               strip_prefix: { type: string }
         rules_overlay_dir: { type: [string, "null"] }
+        paths:
+          type: object
+          properties:
+            private: { type: array, items: { type: string } }
+            static_paths: { type: array, items: { type: string } }
+            no_inspect: { type: array, items: { type: string } }
+            shielded: { type: array, items: { type: string } }
+            xml_body: { type: array, items: { type: string } }
+            multipart_body: { type: array, items: { type: string } }
+            trusted_domains: { type: array, items: { type: string } }
+        rules: { $ref: "#/components/schemas/Categories" }
+        traffic_endpoints: { type: array, maxItems: 32, items: { type: string, maxLength: 160 } }
+        event_retention_days: { type: integer, minimum: 1 }
+        challenge_profile:
+          type: object
+          properties:
+            difficulty: { type: integer, minimum: 1, maximum: 20 }
+            mode: { enum: [pow, interactive] }
+            ttl_seconds: { type: integer, minimum: 1, maximum: 2591940 }
+        ip_filter:
+          type: object
+          properties:
+            allow: { type: array, items: { type: string } }
+            block: { type: array, items: { type: string } }
+            block_empty_user_agent: { type: boolean }
+        reputation:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            auto_ban: { type: boolean }
+            window_hours: { type: integer }
+            threshold: { type: integer }
+            ban_hours: { type: integer }
         max_body_bytes: { type: [integer, "null"] }
         max_action_bytes: { type: [integer, "null"] }
         max_upload_bytes: { type: [integer, "null"] }

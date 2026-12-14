@@ -39,6 +39,7 @@ impl AppState {
 
     pub(super) async fn check_crawler(
         &self,
+        scope: &Scope<'_>,
         mode: Mode,
         ua: &str,
         ip: IpAddr,
@@ -47,7 +48,7 @@ impl AppState {
         audit: &Audit<'_>,
     ) -> Option<Response<Body>> {
         let verifier = self.crawler.as_deref()?;
-        if self.categories.get(crawler::FAKE).copied().unwrap_or(true) {
+        if scope.category_enabled(crawler::FAKE) {
             match verifier.check(ua, ip).await {
                 crawler::Claim::Verified { name, fresh: true } => {
                     audit.record("verified_crawler", &name, "medium", "allowed", "");
@@ -70,7 +71,7 @@ impl AppState {
                 _ => {}
             }
         }
-        if !self.categories.get(crawler::AI).copied().unwrap_or(true) {
+        if !scope.category_enabled(crawler::AI) {
             return None;
         }
         if let Some(bot) = crawler::ai_crawler(ua) {
@@ -146,7 +147,9 @@ impl AppState {
             )
         })
     }
+}
 
+impl SiteRuntime {
     pub(super) async fn shield_response(
         &self,
         mode: Mode,

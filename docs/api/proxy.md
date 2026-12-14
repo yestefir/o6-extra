@@ -26,6 +26,7 @@ a JSON body of at most 4096 bytes without content encoding and answers
 | `403` | `HTTP method is not permitted` | Method not allowed |
 | `403` | `user-agent required` | Empty User-Agent policy |
 | `403` | `{"error":"…","reason":"path_shield"}` | Shielded path |
+| `403` | `{"error":"…","reason":"challenge_required"}` | [Background request requiring browser verification](../challenge.md#when-a-request-is-challenged) |
 | `403` | `{"error":"automated clients are not permitted","reason":"automation"}` | [Automation blocking](../challenge.md#automation-blocking) |
 | `403` | `{"error":"…","reason":"ai_bots"}` | Bot policy |
 | `404` | text | Path outside `allowed_paths` |
@@ -49,7 +50,7 @@ rely on the status code and headers.
 |---|---|
 | `X-WAF-Ray` | Identifier of a block or challenge; quote it in support requests and search for it with [`/v1/events?ray=`](management-api.md#events) |
 | `X-WAF-Site` | Site that forwarded the upstream response |
-| `X-WAF-Challenge` | `1` on the challenge page |
+| `X-WAF-Challenge` | `1` on an HTML challenge or a JSON verification requirement |
 | `X-WAF-Challenge-Level` | Risk level of the challenge |
 | `X-WAF-Response-Blocked` | `1` when the upstream response was withheld |
 
@@ -62,7 +63,8 @@ rely on the status code and headers.
 ## Handling blocks in your client
 
 - On `429`, wait for `Retry-After`.
-- On `403`, do not retry; record `X-WAF-Ray`.
+- On `403`, record `X-WAF-Ray`. For `challenge_required`, prompt the user to
+  navigate to a protected page on the same site before retrying a read.
 - A `503` with `X-WAF-Challenge: 1` needs a real browser. API clients cannot
   solve it; put API routes in the
   [exempt paths](../challenge.md#exempt-paths) and protect them with other

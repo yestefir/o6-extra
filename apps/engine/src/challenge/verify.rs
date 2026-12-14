@@ -192,7 +192,7 @@ impl Challenge {
             return Err(forbidden("expired", "token expired"));
         }
         let assessment = self
-            .assess_with_context(scope.ip, &scope.raw_ip, database, decision, context)
+            .assess_with_context(scope, database, decision, context)
             .await
             .map_err(|_| storage_error())?;
         if timestamp <= assessment.signal.cutoff() {
@@ -249,12 +249,13 @@ impl Challenge {
         {
             return Err(forbidden("risk", "new risk detected"));
         }
+        let ttl = self.ttl_for(&scope.site);
         let ttl = if assessment.level != risk::Level::Clean
             || risk.observed_at > issued - self.risky_ttl * 1000
         {
-            self.ttl.min(self.risky_ttl)
+            ttl.min(self.risky_ttl)
         } else {
-            self.ttl
+            ttl
         };
         let token = self.sign(&format!(
             "clearance2|{}|{issued}|{}|{}|{difficulty}|{}",

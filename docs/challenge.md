@@ -89,6 +89,25 @@ A page request without a valid clearance receives the challenge page with status
 `x-waf-ray`. A shielded path answers `403` with `"reason": "path_shield"`
 instead of a page.
 
+The proxy only sends HTML for a GET accepting `text/html`. When present,
+`Sec-Fetch-Mode` and `Sec-Fetch-Dest` must indicate a document navigation.
+Background requests such as Next.js RSC, Nuxt payloads, prefetches, range
+reads and API calls without HTML acceptance get `403` JSON with
+`reason: "challenge_required"` and the same challenge headers when they
+need verification. Neither response reaches the application. The explicit
+`challenge.page` RPC still returns the HTML template.
+
+Handle that response before parsing application data. Offer a full browser
+navigation to a protected page on the same origin, then retry the read after
+verification. Do not automatically replay writes. A legacy client requesting
+HTML without fetch metadata can still receive the page.
+
+The browser tests in `apps/console/tests/challenge.spec.mjs` exercise the
+shipped page in Chromium with a local verification stub. They check proof
+generation, a failed attempt, manual retry, cookie delivery and navigation
+back to the original query string. `scripts/test_challenge.py` separately
+tests proxy enforcement, including automation rejection with a cookie.
+
 > Because only `GET` requests (and shielded paths) are challenged, the challenge
 > does not protect other methods. Use [rate limits](rate-limiting.md) and
 > shielded paths for those.
@@ -114,12 +133,36 @@ challenge, and the verification endpoint stays reachable regardless of it.
 
 ### Per-site settings
 
-`challenge.sites.<site>` accepts `enabled`, `always_challenge`, `exempt_paths`
-and [`pages_dir`](multi-site.md#site-pages); omitted values come from the global
-policy. A site list replaces
+`challenge.sites.<site>` accepts `enabled`, `always_challenge`, `exempt_paths`,
+`profile` and [`pages_dir`](multi-site.md#site-pages). Omitted values come from
+the global policy. A site list replaces
 the global one, and `[]` removes all exemptions. The legacy
 `sites[].challenge: true` turns `always_challenge` on when the site setting is
 absent.
+
+With `challenge.enabled: true`, a built-in proxy can publish a site profile
+through the same draft and rollback workflow as other site settings.
+
+```yaml
+sites:
+  - name: shop
+    listen: "0.0.0.0:8080"
+    upstream: "http://shop:3000"
+    challenge_profile:
+      mode: interactive
+      difficulty: 16
+      ttl_seconds: 3600
+```
+
+The site field replaces the entire `challenge.sites.shop.profile` block when
+present. Each omitted key uses the global default. The challenge module accepts
+the same profile under `sites.shop.profile` in its own settings.
+Modes are `pow` and `interactive`, difficulty is 1–20 bits, and clearance
+lifetime is 1–2,591,940 seconds. The effective base profile appears in
+`GET /v1/challenge/sites?site=shop`. Risk and adaptive settings can still
+adjust the proof. Each request checks an existing cookie against the current
+mode, difficulty and lifetime. Extending the lifetime cannot extend a signed
+expiry. IP trust and risk history remain shared.
 
 Sites can be switched at run time through the
 [management API](api/management-api.md#challenge). Changes are shared through
