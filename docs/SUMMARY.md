@@ -32,5 +32,6 @@
 
 * [Overview and authentication](api/README.md)
 * [Management API](api/management-api.md)
+* [Plugin API](api/plugin-api.md)
 * [Proxy behaviour](api/proxy.md)
 * [Upstream integration](api/upstream-integration.md)

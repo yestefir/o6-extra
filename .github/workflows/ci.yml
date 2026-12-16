@@ -144,6 +144,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/console/package-lock.json
       - run: npm ci
+      - run: node --test ../engine/tests/challenge_page.test.cjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test

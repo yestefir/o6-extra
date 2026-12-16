@@ -10,6 +10,11 @@ before deploying it to protect production traffic.
 Start with [Getting started](getting-started.md) to run the WAF, then use the
 configuration and protection guides to adapt it to your sites.
 
+Detection rules and playbooks are maintained separately in
+[o6-extra-rules](https://github.com/yestefir/o6-extra-rules). The engine uses a
+pinned, signed release bundle from that project. To build an extension, start
+with the [Wasm plugin guide](plugins.md) and [plugin API](api/plugin-api.md).
+
 ## Start here
 
 | Guide | Contents |
@@ -48,6 +53,7 @@ configuration and protection guides to adapt it to your sites.
 |---|---|
 | [Overview and authentication](api/README.md) | Signing requests, clients, Postman |
 | [Management API](api/management-api.md) | Endpoint reference |
+| [Plugin API](api/plugin-api.md) | Wasm observer contract, events and counters |
 | [Proxy behaviour](api/proxy.md) | Reserved endpoints, status codes, headers |
 | [Upstream integration](api/upstream-integration.md) | Forwarded headers and signed client identity |
 | [OpenAPI description](api/openapi.yaml) | Machine readable specification |

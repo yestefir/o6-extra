@@ -1,12 +1,13 @@
 # API documentation
 
-o6-extra exposes three interfaces:
+o6-extra exposes these interfaces:
 
 | Interface | Listener | Authentication | Document |
 |---|---|---|---|
 | Management API | `data_api.listen`, default `127.0.0.1:9090` | HMAC signature | [Management API](management-api.md) |
 | Proxy endpoints and responses | Site listeners | None | [Proxy behaviour](proxy.md) |
 | Upstream integration | Your application | Signed header | [Upstream integration](upstream-integration.md) |
+| Wasm observer plugin API | In-process WIT interface | Component sandbox | [Plugin API](plugin-api.md) |
 
 Tooling:
 

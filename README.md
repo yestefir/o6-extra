@@ -23,6 +23,20 @@ abuse, and can require a browser challenge before traffic reaches your servers.
 | Multiple sites | Host routing with per-site mode, rules, challenge and maintenance pages and switches |
 | Console | Nuxt management UI for status, events and rules |
 
+## Rules and plugins
+
+The detection rules, framework signatures and attack playbooks are maintained in
+the separate [o6-extra-rules repository](https://github.com/yestefir/o6-extra-rules).
+This repository includes a pinned, signed rules bundle; the engine verifies it
+when building the container. See [Rules](docs/rules.md) for configuration and
+reloads, and [rule releases](https://github.com/yestefir/o6-extra-rules/releases)
+for updated bundles.
+
+Extend observability with WebAssembly observer plugins. The versioned
+[plugin API](docs/api/plugin-api.md) exposes response events and a host counter;
+plugins do not change traffic or security decisions. See the
+[plugin guide](docs/plugins.md) for installation and a working Rust example.
+
 ## Quick start
 
 You need Docker with Docker Compose. Clone the repository with
@@ -74,6 +88,7 @@ Ports are bound to loopback by default. Read
 | [Operations](docs/operations.md) | Health checks, logs, metrics, storage, replicas, upgrades |
 | [Modular runtime](docs/modules.md) | Running protection stages as separate processes |
 | [Wasm plugins](docs/plugins.md) | Installing and building response observers |
+| [Plugin API](docs/api/plugin-api.md) | WIT contract, event fields, metrics and limits |
 | [API documentation](docs/api/README.md) | Management API, proxy behaviour, upstream integration |
 
 ## Repository layout
