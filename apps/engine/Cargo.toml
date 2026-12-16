@@ -1,6 +1,6 @@
 [package]
 name = "waf"
-version = "0.1.0-alpha.14"
+version = "0.1.0-alpha.15"
 edition = "2024"
 license = "MIT"
 default-run = "waf"
@@ -11,6 +11,7 @@ axum = { version = "0.8", features = ["http1", "http2", "tokio"] }
 async-compression = { version = "0.4", features = ["brotli", "gzip", "tokio", "zlib", "zstd"] }
 base64 = "0.22"
 bytes = "1"
+crc32fast = "1"
 futures-util = "0.3"
 hickory-resolver = "0.26.3"
 http = "1"

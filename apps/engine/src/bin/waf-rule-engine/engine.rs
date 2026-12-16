@@ -327,14 +327,15 @@ impl RuleEngine {
                 &scope,
             )));
         }
-        let body = if [
-            "application/x-www-form-urlencoded",
-            "application/json",
-            "application/xml",
-            "text/",
-        ]
-        .into_iter()
-        .any(|kind| media.contains(kind))
+        let body = if waf::rules::raster_media(&media).is_some()
+            || [
+                "application/x-www-form-urlencoded",
+                "application/json",
+                "application/xml",
+                "text/",
+            ]
+            .into_iter()
+            .any(|kind| media.contains(kind))
         {
             &body
         } else {

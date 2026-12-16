@@ -1,6 +1,35 @@
 use super::*;
 
+fn unsafe_image_rule() -> &'static Rule {
+    static RULE: LazyLock<Rule> = LazyLock::new(|| Rule {
+        name: "invalid-or-unsafe-image".into(),
+        category: "protocol".into(),
+        severity: "high".into(),
+        source_pattern: String::new(),
+        regex: Regex::new("a^").unwrap(),
+        maximum_match_bytes: None,
+        targets: vec![Target::Body],
+        targets_present: true,
+        min_status: 0,
+        description: None,
+        detector: None,
+    });
+    &RULE
+}
+
 impl RuleSet {
+    fn image_binary_signature<'a>(&'a self, body: &[u8], scope: &Scope<'_>) -> Option<&'a Rule> {
+        let text = String::from_utf8_lossy(body);
+        self.requests.iter().find(|rule| {
+            rule.targets(Target::Body)
+                && scope.permits(rule, Some(Target::Body))
+                && !matches!(
+                    rule.name.as_str(),
+                    "sqli-comment-terminator" | "traversal-null-byte"
+                )
+                && rule.matches_nonempty(&text)
+        })
+    }
     pub fn request_head(&self, uri: &Uri, headers: &HeaderMap, scope: &Scope<'_>) -> Option<&Rule> {
         self.request_sample(uri, headers, &[], "", scope)
     }
@@ -25,7 +54,35 @@ impl RuleSet {
         media: &str,
         scope: &Scope<'_>,
     ) -> Option<&Rule> {
-        let body = (!body.is_empty()).then(|| inspectable_text(body, media));
+        let raster = if let Some(media) = image::raster_media(media).filter(|_| !body.is_empty()) {
+            match image::inspectable_image(body, media) {
+                Ok(data) => Some(data),
+                Err(()) => return Some(unsafe_image_rule()),
+            }
+        } else {
+            None
+        };
+        if raster.is_some()
+            && let Some(rule) = self.image_binary_signature(body, scope)
+        {
+            return Some(rule);
+        }
+        let body = raster.as_deref().unwrap_or(body);
+        let body = if body.is_empty() {
+            None
+        } else {
+            let text = inspectable_text(body, media);
+            let (normalized, images) = match image::embedded_images(&text) {
+                Ok(value) => value,
+                Err(()) => return Some(unsafe_image_rule()),
+            };
+            for embedded in &images {
+                if let Some(rule) = self.image_binary_signature(embedded, scope) {
+                    return Some(rule);
+                }
+            }
+            Some(normalized)
+        };
         if self.requests.is_empty() {
             return body
                 .as_deref()
@@ -256,7 +313,35 @@ impl RuleSet {
         scope: &Scope<'_>,
         align_partial_prefix: bool,
     ) -> Option<&Rule> {
+        if align_partial_prefix && image::raster_media(media).is_some() {
+            // A window cannot establish JPEG framing or detect a trailing payload.
+            return Some(unsafe_image_rule());
+        }
+        let raster =
+            if let Some(media) = image::raster_media(media).filter(|_| !align_partial_prefix) {
+                match image::inspectable_image(body, media) {
+                    Ok(data) => Some(data),
+                    Err(()) => return Some(unsafe_image_rule()),
+                }
+            } else {
+                None
+            };
+        if raster.is_some()
+            && let Some(rule) = self.image_binary_signature(body, scope)
+        {
+            return Some(rule);
+        }
+        let body = raster.as_deref().unwrap_or(body);
         let text = inspectable_text(body, media);
+        let (text, images) = match image::embedded_images(&text) {
+            Ok(value) => value,
+            Err(()) => return Some(unsafe_image_rule()),
+        };
+        for embedded in &images {
+            if let Some(rule) = self.image_binary_signature(embedded, scope) {
+                return Some(rule);
+            }
+        }
         let decoded = decode(&text);
         let body_rules = self
             .requests

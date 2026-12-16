@@ -49,6 +49,15 @@ impl TextPart {
         inspect: &mut impl FnMut(&[u8]) -> Result<(), E>,
     ) -> Result<(), Failure<E>> {
         if let Some((structured, media)) = self.structured.take() {
+            if crate::rules::raster_media(media).is_some() {
+                use base64::Engine as _;
+                let value = format!(
+                    "data:{media};base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(&structured)
+                );
+                inspect(value.as_bytes()).map_err(Failure::Blocked)?;
+                return Ok(());
+            }
             if media == "application/xml"
                 && (crate::rules::xml_contains_unsupported_entities(&structured)
                     || crate::rules::xml_contains_xinclude(&structured))
@@ -440,6 +449,8 @@ pub(super) fn part_headers(
         if media.type_() == mime::MULTIPART {
             nested_boundary = Some(multipart_boundary(content_type)?);
             None
+        } else if let Some(raster) = crate::rules::raster_media(content_type) {
+            Some(raster)
         } else if subtype.eq_ignore_ascii_case("json")
             || suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case("json"))
         {

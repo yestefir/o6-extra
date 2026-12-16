@@ -19,6 +19,43 @@ pub(super) fn ssrf_url_targets(input: &str) -> Vec<String> {
     ];
 
     let bytes = input.as_bytes();
+    // Base64 image data is not a URL. Keep scanning the decoded bytes through
+    // the normal Base64 detectors, but do not interpret encoded `//` as a
+    // scheme-relative URL. Spaces cover form-decoding of Base64 `+` bytes.
+    const IMAGES: &[(&[u8], &[u8])] = &[
+        (b"data:image/jpeg;base64,", b"/9j/"),
+        (b"data:image/png;base64,", b"iVBORw0KGgo"),
+        (b"data:image/gif;base64,", b"R0lGOD"),
+        (b"data:image/webp;base64,", b"UklGR"),
+        (b"data:image/bmp;base64,", b"Qk"),
+    ];
+    let mut image_ranges = Vec::new();
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        let prefix = IMAGES.iter().find(|(header, magic)| {
+            bytes
+                .get(cursor..cursor + header.len())
+                .is_some_and(|value| value.eq_ignore_ascii_case(header))
+                && bytes
+                    .get(cursor + header.len()..)
+                    .is_some_and(|value| value.starts_with(magic))
+        });
+        if let Some((header, _)) = prefix {
+            let start = cursor + header.len();
+            let mut end = start;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'+' | b'/' | b'=' | b'_' | b'-')
+                    || bytes[end].is_ascii_whitespace())
+            {
+                end += 1;
+            }
+            image_ranges.push(start..end);
+            cursor = end;
+        } else {
+            cursor += 1;
+        }
+    }
     let mut targets = Vec::new();
     let mut offset = 0;
     let mut urls = 0;
@@ -29,7 +66,14 @@ pub(super) fn ssrf_url_targets(input: &str) -> Vec<String> {
                 bytes
                     .get(index..index.saturating_add(prefix.len()))
                     .is_some_and(|value| value.eq_ignore_ascii_case(prefix))
-                    .then_some((index, *prefix))
+                    .then_some(())
+                    .filter(|_| {
+                        let pos = image_ranges.partition_point(|range| range.end <= index);
+                        !image_ranges
+                            .get(pos)
+                            .is_some_and(|range| range.contains(&index))
+                    })
+                    .map(|_| (index, *prefix))
             })
         }) else {
             break;

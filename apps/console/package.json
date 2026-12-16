@@ -1,7 +1,7 @@
 {
   "name": "o6-extra-console",
   "private": true,
-  "version": "0.1.0-alpha.14",
+  "version": "0.1.0-alpha.15",
   "license": "MIT",
   "type": "module",
   "scripts": {

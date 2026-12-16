@@ -25,6 +25,38 @@ fn multipart_reads_split_boundaries_and_inspects_names_and_decoded_fields() {
 }
 
 #[test]
+fn multipart_image_is_sent_complete_across_boundaries() {
+    use base64::Engine as _;
+    let image = include_bytes!("../rules/image_regression.png");
+    let mut body=b"--sample\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+    body.extend_from_slice(image);
+    body.extend_from_slice(b"\r\n--sample--\r\n");
+    for size in [1, 7, 1024, 8192] {
+        let mut scanner = Multipart::new("sample");
+        let mut samples = Vec::new();
+        for (index, chunk) in body.chunks(size).enumerate() {
+            scanner
+                .push(chunk, (index + 1) * size >= body.len(), &mut |s| {
+                    samples.push(s.to_vec());
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+        }
+        assert_eq!(samples.len(), 2);
+        let encoded = std::str::from_utf8(&samples[1])
+            .unwrap()
+            .strip_prefix("data:image/png;base64,")
+            .unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .unwrap(),
+            image
+        );
+    }
+}
+
+#[test]
 fn text_inspection_includes_matches_across_window_boundaries() {
     let mut window = Window::default();
     let mut inspect = |bytes: &[u8]| {

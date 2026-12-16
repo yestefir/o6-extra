@@ -62,6 +62,12 @@ impl<'a> Exchange<'a> {
                 .map(|value| String::from_utf8_lossy(value.as_bytes()).trim().to_owned())
                 .unwrap_or_default();
             if !encoding.is_empty() && !encoding.eq_ignore_ascii_case("identity") {
+                if crate::rules::raster_media(media).is_some() {
+                    return Err(error(
+                        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                        "encoded image request bodies are not supported",
+                    ));
+                }
                 content_encoding = crate::request_spool::ContentEncoding::parse(&encoding);
                 if content_encoding.is_none() {
                     return Err(error(
@@ -176,6 +182,7 @@ impl<'a> Exchange<'a> {
             false
         };
         let requires_full_body_scan = requires_full_body_scan
+            || (inspect_body && crate::rules::raster_media(admitted.inspection_media()).is_some())
             || (inspect_body && (full_scan_forced || xml_body_route || multipart_body_route));
         let body_scan_limit = if requires_full_body_scan {
             modules.map_or(limit, |clients| limit.min(clients.sample_bytes))
@@ -249,7 +256,13 @@ impl<'a> Exchange<'a> {
                 modules.map_or(256 * 1024, |clients| clients.sample_bytes)
             };
             let bytes = if multipart || multipart_body_route {
-                bytes.saturating_mul(body_inspect::MULTIPART_MEMORY_FACTOR)
+                bytes.saturating_mul(body_inspect::MULTIPART_MEMORY_FACTOR + 3)
+            } else if crate::rules::raster_media(admitted.inspection_media()).is_some()
+                || admitted.inspection_media().contains("json")
+            {
+                // The image, normalized inspection copy and decoded rule inputs
+                // coexist until the rule evaluation finishes.
+                bytes.saturating_mul(5)
             } else {
                 bytes
             };
