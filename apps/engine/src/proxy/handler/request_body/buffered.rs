@@ -130,11 +130,15 @@ impl<'a> Exchange<'a> {
                 Err(failure) => return Err(inspection_failure(failure)),
             }
         } else if let (Some(clients), Some(inspection)) = (modules, inspect) {
-            let result = if structured && bytes.len() <= clients.sample_bytes {
+            let result = if (structured || crate::rules::raster_media(inspection_media).is_some())
+                && bytes.len() <= clients.sample_bytes
+            {
                 let content_type = if inspection_media.contains("json") {
                     Some("application/json")
                 } else if inspection_media.contains("xml") {
                     Some("application/xml")
+                } else if let Some(raster) = crate::rules::raster_media(inspection_media) {
+                    Some(raster)
                 } else {
                     None
                 };

@@ -19,6 +19,257 @@ fn default_rule_set() -> RuleSet {
 }
 
 #[test]
+fn raw_jpeg_entropy_does_not_trigger_sql_injection() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(
+        &categories,
+        &[],
+        &Method::PUT,
+        "/proxy/users/me/image/avatar",
+    );
+    let jpeg = include_bytes!("jpeg_regression.jpg");
+    let result = rules.request_body(jpeg, "image/jpeg", &scope);
+    assert!(
+        result.is_none(),
+        "matched: {}",
+        result.map_or("none", |r| &r.name)
+    );
+    assert!(
+        rules
+            .request_body_window(&jpeg[..100], "image/jpeg", &scope)
+            .is_some()
+    );
+}
+
+#[test]
+fn raster_formats_accept_images_and_reject_polyglots() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(&categories, &[], &Method::PUT, "/image");
+    for (media, image) in [
+        (
+            "image/png",
+            include_bytes!("image_regression.png").as_slice(),
+        ),
+        (
+            "image/gif",
+            include_bytes!("image_regression.gif").as_slice(),
+        ),
+        (
+            "image/webp",
+            include_bytes!("image_regression.webp").as_slice(),
+        ),
+        (
+            "image/bmp",
+            include_bytes!("image_regression.bmp").as_slice(),
+        ),
+    ] {
+        let result = rules.request_body(image, media, &scope);
+        assert!(
+            result.is_none(),
+            "{media}: {}",
+            result.map_or("none", |r| &r.name)
+        );
+        assert!(
+            rules
+                .request_body_window(&image[..image.len().min(100)], media, &scope)
+                .is_some(),
+            "{media} partial"
+        );
+        let encoded =
+            serde_json::json!({"image":format!("data:{media};base64,{}",STANDARD.encode(image))})
+                .to_string();
+        let encoded_result = rules.request_body(encoded.as_bytes(), "application/json", &scope);
+        assert!(
+            encoded_result.is_none(),
+            "{media} base64: {}",
+            encoded_result.map_or("none", |r| &r.name)
+        );
+        let mut embedded_polyglot = image.to_vec();
+        embedded_polyglot.extend_from_slice(b"<?php echo 1;?>");
+        let encoded_bad=serde_json::json!({"image":format!("data:{media};base64,{}",STANDARD.encode(embedded_polyglot))}).to_string();
+        assert!(
+            rules
+                .request_body(encoded_bad.as_bytes(), "application/json", &scope)
+                .is_some(),
+            "{media} encoded polyglot"
+        );
+        let mut polyglot = image.to_vec();
+        polyglot.extend_from_slice(b"<?php echo 1; ?>");
+        assert!(
+            rules.request_body(&polyglot, media, &scope).is_some(),
+            "{media} polyglot"
+        );
+        assert!(
+            rules
+                .request_body(&image[..image.len() - 1], media, &scope)
+                .is_some(),
+            "{media} truncated"
+        );
+        assert!(
+            rules
+                .request_body(b"\xff\xd8\xff<?php echo 1; ?>", media, &scope)
+                .is_some(),
+            "{media} fake"
+        );
+    }
+}
+
+#[test]
+fn animated_rasters_are_inspected_and_php_metadata_is_rejected() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(&categories, &[], &Method::PUT, "/image");
+    let examples: [(&str, &[u8]); 3] = [
+        ("image/png", include_bytes!("animated_regression.png")),
+        ("image/gif", include_bytes!("animated_regression.gif")),
+        ("image/webp", include_bytes!("animated_regression.webp")),
+    ];
+    for (media, data) in examples {
+        let result = rules.request_body(data, media, &scope);
+        assert!(
+            result.is_none(),
+            "{media}: {}",
+            result.map_or("none", |r| &r.name)
+        );
+    }
+    let gif = examples[1].1;
+    let mut with_comment = gif[..gif.len() - 1].to_vec();
+    let php = b"<?php echo 1;?>";
+    with_comment.extend_from_slice(&[0x21, 0xfe, php.len() as u8]);
+    with_comment.extend_from_slice(php);
+    with_comment.extend_from_slice(&[0, 0x3b]);
+    assert!(
+        rules
+            .request_body(&with_comment, "image/gif", &scope)
+            .is_some()
+    );
+    let png = examples[0].1;
+    let payload = b"comment\0<?php echo 1;?>";
+    let mut chunk = Vec::new();
+    chunk.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    chunk.extend_from_slice(b"tEXt");
+    chunk.extend_from_slice(payload);
+    chunk.extend_from_slice(&crc32fast::hash(&chunk[4..]).to_be_bytes());
+    let mut png_metadata = png[..png.len() - 12].to_vec();
+    png_metadata.extend_from_slice(&chunk);
+    png_metadata.extend_from_slice(&png[png.len() - 12..]);
+    assert!(
+        rules
+            .request_body(&png_metadata, "image/png", &scope)
+            .is_some()
+    );
+    let mut webp_metadata = examples[2].1.to_vec();
+    let payload = b"<?php echo 1;?>";
+    webp_metadata.extend_from_slice(b"XMP ");
+    webp_metadata.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    webp_metadata.extend_from_slice(payload);
+    if payload.len() % 2 != 0 {
+        webp_metadata.push(0);
+    }
+    let length = (webp_metadata.len() - 8) as u32;
+    webp_metadata[4..8].copy_from_slice(&length.to_le_bytes());
+    assert!(
+        rules
+            .request_body(&webp_metadata, "image/webp", &scope)
+            .is_some()
+    );
+}
+
+#[test]
+fn svg_remains_subject_to_markup_rules() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(&categories, &[], &Method::PUT, "/image");
+    assert!(
+        rules
+            .request_body(
+                br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#,
+                "image/svg+xml",
+                &scope
+            )
+            .is_some()
+    );
+}
+
+#[test]
+fn base64_jpeg_does_not_create_false_ssrf_urls() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(&categories, &[], &Method::PUT, "/proxy/users/me/image");
+    let image = include_bytes!("jpeg_regression.jpg");
+    let body =
+        serde_json::json!({"image": format!("data:image/jpeg;base64,{}", STANDARD.encode(image))})
+            .to_string();
+    assert!(
+        rules
+            .request_body(body.as_bytes(), "application/json", &scope)
+            .is_none()
+    );
+}
+
+#[test]
+fn jpeg_with_appended_php_is_detected() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let scope = Scope::new(
+        &categories,
+        &[],
+        &Method::PUT,
+        "/proxy/users/me/image/avatar",
+    );
+    let mut jpeg = include_bytes!("jpeg_regression.jpg").to_vec();
+    jpeg.extend_from_slice(b"<?php echo 'test'; ?>");
+    let result = rules.request_body(&jpeg, "image/jpeg", &scope);
+    assert!(result.is_some_and(|rule| rule.name != "sqli-comment-terminator"));
+}
+
+#[test]
+fn jpeg_requests_still_inspect_query_and_metadata() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let uri: Uri = "/proxy/users/me/image/avatar?url=http://127.0.0.1/"
+        .parse()
+        .unwrap();
+    let scope = Scope::new(&categories, &[], &Method::PUT, uri.path());
+    let jpeg = include_bytes!("jpeg_regression.jpg");
+    assert!(
+        rules
+            .request_sample(&uri, &HeaderMap::new(), jpeg, "image/jpeg", &scope)
+            .is_some()
+    );
+    let mut exif = jpeg[..2].to_vec();
+    let payload = b"<?php echo 1; ?>";
+    exif.extend_from_slice(&[0xff, 0xe1]);
+    exif.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+    exif.extend_from_slice(payload);
+    exif.extend_from_slice(&jpeg[2..]);
+    assert!(rules.request_body(&exif, "image/jpeg", &scope).is_some());
+    let payload = b"user' -- ";
+    let mut sql_metadata = jpeg[..2].to_vec();
+    sql_metadata.extend_from_slice(&[0xff, 0xfe]);
+    sql_metadata.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+    sql_metadata.extend_from_slice(payload);
+    sql_metadata.extend_from_slice(&jpeg[2..]);
+    assert_eq!(
+        rules
+            .request_body(&sql_metadata, "image/jpeg", &scope)
+            .map(|r| r.name.as_str()),
+        Some("sqli-comment-terminator")
+    );
+    assert!(
+        rules
+            .request_body(b"\xff\xd8\xff<?php echo 1;", "image/jpeg", &scope)
+            .is_some()
+    );
+    let mut entropy = jpeg[..jpeg.len() - 2].to_vec();
+    entropy.extend_from_slice(b"; curl http://127.0.0.1/");
+    entropy.extend_from_slice(&[0xff, 0xd9]);
+    assert!(rules.request_body(&entropy, "image/jpeg", &scope).is_some());
+}
+
+#[test]
 fn default_rules_accept_opaque_signatures_in_login_requests() {
     let rules = default_rule_set();
     let categories = HashMap::new();

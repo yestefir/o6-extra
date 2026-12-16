@@ -178,7 +178,19 @@ impl<'a> Exchange<'a> {
                     local = Err(Box::new(response));
                 }
                 if let (Some(clients), Some(inspection)) = (modules, inspect) {
-                    let result = clients.windows(inspection, SamplePhase::Body, &bytes).await;
+                    let result = if bytes.starts_with(b"data:image/") {
+                        if bytes.len() > clients.sample_bytes {
+                            return Err(Box::new(error(
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                "image exceeds module inspection limit",
+                            )));
+                        }
+                        clients
+                            .inspect(inspection, &bytes, Some("text/plain"))
+                            .await
+                    } else {
+                        clients.windows(inspection, SamplePhase::Body, &bytes).await
+                    };
                     if let Some(response) =
                         module_gate(clients, audit_ref, "rule-engine", mode, result, false, true)
                             .await

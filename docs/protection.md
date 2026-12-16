@@ -80,6 +80,27 @@ Rules with a long or unbounded match width need the whole body; if it exceeds
 the inspection budget the WAF returns `413`. Plain body windows cover the
 worst-case five-fold expansion of three percent-decoding passes.
 
+### Raster image bodies
+
+JPEG, PNG, GIF, WebP and uncompressed BMP request bodies are inspected as
+complete files when declared with their corresponding `image/*` media type.
+Image data URIs in inspected text and declared image parts in multipart bodies
+use the same checks. The parser checks container framing and trailing data;
+PNG chunks also require a valid CRC. Compressed image bytes are not treated as
+ordinary text for the SQL-comment and null-byte signatures. Metadata and other
+request fields remain subject to the rules. Known PHP tags and other configured
+binary signatures are checked separately. This is not a pixel decoder or a
+guarantee that an image is safe to execute or process.
+
+The complete image must fit the inspection budget. HTTP content encoding on
+these raster bodies is rejected with `415`. PNG `zTXt` and compressed `iTXt`
+metadata and compressed BMP are rejected because they are not decoded by this
+inspection. AVIF, HEIC, TIFF, ICO and other unlisted image formats retain the
+ordinary body inspection behaviour. SVG remains subject to the text and XML
+rules. A multipart image needs a supported per-part `Content-Type` to use the
+raster parser; a file with another or missing type receives ordinary multipart
+inspection.
+
 Routes that parse XML regardless of `Content-Type` belong in `paths.xml_body`.
 The WAF then inspects the body as XML and rejects multipart and ZIP content; the
 header is forwarded unchanged. Routes that accept only multipart can be listed
