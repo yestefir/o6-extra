@@ -1,8 +1,59 @@
 use super::*;
 
+pub(super) async fn member_device(State(state): State<AdminState>, request: Request) -> Response {
+    let Some(challenge) = &state.challenge else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "device recognition unavailable",
+        );
+    };
+    let Ok(body) = bounded_body(request, 4096, state.request_body_timeout).await else {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid device association request",
+        );
+    };
+    let Ok(input) = serde_json::from_slice::<challenge::MemberDeviceRequest>(&body) else {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid device association request",
+        );
+    };
+    if input.action == "score" {
+        return match challenge.member_device_score(&input, None).await {
+            Ok(score) => private_json(serde_json::json!({"outcome":"score", "score":score})),
+            Err("invalid") => api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid device association request",
+            ),
+            Err("missing" | "unlinked") => {
+                api_error(StatusCode::NOT_FOUND, "device score not found")
+            }
+            Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "device score unavailable"),
+        };
+    }
+    match challenge.member_device(&input, None).await {
+        Ok(outcome) => private_json(serde_json::json!({"outcome":outcome})),
+        Err("invalid") => api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid device association request",
+        ),
+        Err("missing") => api_error(StatusCode::NOT_FOUND, "device not found"),
+        Err("conflict") => api_error(StatusCode::CONFLICT, "device already associated"),
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "device association unavailable",
+        ),
+    }
+}
+
 pub(super) async fn challenge_status(State(state): State<AdminState>) -> Response {
     match state.challenge.as_ref() {
-        Some(challenge) => private_json(challenge.stats()),
+        Some(challenge) => {
+            let mut stats = challenge.stats();
+            stats["measurement"] = challenge.measurement_cached();
+            private_json(stats)
+        }
         None => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Challenge is not configured",

@@ -70,6 +70,7 @@ pub(super) async fn dispatch(
         ("PUT", "/internal/challenge/sites") => controls::set_challenge_site(call).await,
         ("PUT", "/internal/maintenance") => controls::set_maintenance(call).await,
         ("POST", "/internal/identity/link") => controls::link_identity(call).await,
+        ("POST", "/internal/identity/device/v1") => controls::member_device(call).await,
         _ => make_response(404, json!({"error":"not found"})),
     }
 }

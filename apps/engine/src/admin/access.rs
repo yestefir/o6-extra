@@ -73,3 +73,23 @@ impl Principal {
         }
     }
 }
+
+#[cfg(test)]
+mod member_device_tests {
+    use super::*;
+
+    #[test]
+    fn member_device_requires_the_primary_management_key() {
+        let uri: http::Uri = "/internal/identity/device/v1".parse().unwrap();
+        let primary = Principal {
+            key_id: "primary".into(),
+            scope: None,
+        };
+        let scoped = Principal {
+            key_id: "site".into(),
+            scope: Some(("shop".into(), SiteRole::SiteAdmin)),
+        };
+        assert!(primary.permits(&http::Method::POST, &uri, b"{}"));
+        assert!(!scoped.permits(&http::Method::POST, &uri, b"{}"));
+    }
+}

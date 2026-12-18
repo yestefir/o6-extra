@@ -22,6 +22,10 @@ for (const mode of ['pow', 'interactive']) {
     const navigations = []
     const server = createServer(async (request, response) => {
       if (request.url === '/__waf/challenge' && request.method === 'POST') {
+        if (request.headers['x-waf-measurement'] === 'exit') {
+          response.writeHead(204).end()
+          return
+        }
         let raw = ''
         for await (const chunk of request) raw += chunk
         proofs.push(JSON.parse(raw))

@@ -11,7 +11,9 @@ const source = fs.readFileSync(path.join(__dirname, '../pages/challenge/src/app.
 function page() {
   const documentHandlers = {};
   const buttonHandlers = {};
+  const windowHandlers = {};
   let submitted;
+  let requestOptions;
   const button = { addEventListener: (name, fn) => { buttonHandlers[name] = fn; } };
   const elements = { 'human-check': {}, 'human-check-button': button };
   const document = {
@@ -27,19 +29,28 @@ function page() {
     WafChallengeRuntime: runtime,
     WafPoWSolver: { solve: async () => '1' },
     document,
-    window: { addEventListener() {}, innerWidth: 1000, screen: { width: 1200, height: 900 } },
+    window: { addEventListener: (name, fn) => { windowHandlers[name] = fn; }, innerWidth: 1000, screen: { width: 1200, height: 900 } },
     navigator: { userAgent: 'Browser', languages: ['en'] },
     performance: { now: () => clock },
-    fetch: async (_url, options) => { submitted = JSON.parse(options.body); return { ok: false, status: 403, json: async () => ({}) }; },
+    fetch: async (_url, options) => { requestOptions = options; submitted = JSON.parse(options.body); return { ok: false, status: 403, json: async () => ({}) }; },
     setTimeout, setInterval, clearInterval
   };
   vm.runInNewContext(source, context);
   return {
-    documentHandlers, buttonHandlers,
+    documentHandlers, buttonHandlers, windowHandlers,
     advance: () => { clock += 1000; },
-    submitted: () => submitted
+    submitted: () => submitted, requestOptions: () => requestOptions
   };
 }
+
+test('leaving before verification reports the signed challenge token', async () => {
+  const p = page();
+  p.windowHandlers.pagehide();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.requestOptions().headers['X-WAF-Measurement'], 'exit');
+  assert.equal(p.requestOptions().keepalive, true);
+  assert.equal(p.submitted().token, '{{ waf.token }}');
+});
 
 test('script-dispatched clicks cannot start interactive verification', async () => {
   const p = page();

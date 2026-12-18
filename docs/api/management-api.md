@@ -59,6 +59,7 @@ when `tls.enabled`). Every request must be [signed](README.md#authentication).
 | [`GET /v1/maintenance`](#maintenance) | Global and site switches |
 | [`PUT /internal/maintenance`](#maintenance) | Change maintenance state |
 | [`POST /internal/identity/link`](#identity-link) | Vouch for a user's new address |
+| [`POST /internal/identity/device/v1`](#member-device-association) | Link or revoke a member's browser device |
 | [`POST /internal/client-ip/resolve`](#client-ip-diagnostics) | Test a proxy chain without changing trust settings |
 | [`GET /v1/config`](#site-settings) | Live sites and the draft |
 | [`GET /v1/config/revisions`](#site-settings) | Published revisions |
@@ -846,6 +847,50 @@ or a recent block.
 |---|---|
 | `400` | `account_ref and new_ip are required`, `new_ip must be a public IP address`, `old_ip must be a public IP address` |
 | `503` | `identity linking is not enabled`, `waf data unavailable` |
+
+## Member device association
+
+`POST /internal/identity/device/v1` is a signed server-to-server management API.
+Enable `challenge.device_recognition` and shared Redis first. In the built-in
+management API only the primary administrator key can call it; the modular API
+requires the `identity.link` scope. Never expose management credentials to a
+browser. The application must authenticate the member itself and obtain the
+`__Host-waf_device` cookie from that same authenticated request.
+
+```json
+{"site":"shop","host":"shop.example.com","account_ref":"opaque-member-reference","device_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","action":"link"}
+```
+
+`site` and `host` must match the device's challenge scope. Use a stable,
+site-specific pseudonymous account reference, not an email address or other
+direct personal identifier. `account_ref` accepts 1–128 ASCII letters, digits,
+`_`, `-`, `.` and `:`. The WAF stores only a keyed digest of the account
+reference, never the raw reference or device cookie. Protect request bodies and
+avoid logging them in applications, proxies and clients.
+
+Actions are `link`, `status`, `unlink` and `revoke_all`. The first three require
+`device_id`; `revoke_all` requires it to be omitted and invalidates all links
+for that account within the given site and host. Responses contain `outcome`:
+`linked`, `unlinked` or `revoked`. A device linked to another account returns
+`409`; unlink it from that account before linking it to another. Missing or
+expired devices return `404`. Invalid input returns `400`; unavailable or
+disabled device recognition returns `503`.
+
+When `challenge.device_score_observation` is enabled, the same signed endpoint
+accepts `action: "score"` with the same site, host, account and device ID.
+It returns `{"outcome":"score","score":{"version":1,"score":45,"history":[...]}}`
+only while the device is linked to that account and the account generation is
+current. A missing score, expired device or revoked link returns 404. A disabled
+score feature or storage failure returns 503. Score and event history contain
+no raw device ID or account reference. The score is observational and must not be
+used to grant clearance, block requests or make account decisions.
+
+Associations do not extend device expiry, grant clearance, change challenge
+policy or revoke the application session. After bulk revocation a new verified
+login may explicitly link a device again. On logout the application may unlink
+that browser; for a compromised account it can revoke all links in the scope.
+Revoking a browser's device cookie
+also removes its association. Site and host boundaries remain independent.
 
 ## Modular runtime
 

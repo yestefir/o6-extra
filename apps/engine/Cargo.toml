@@ -1,6 +1,6 @@
 [package]
 name = "waf"
-version = "0.1.0-alpha.15"
+version = "0.1.0-alpha.17"
 edition = "2024"
 license = "MIT"
 default-run = "waf"
@@ -53,7 +53,7 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
-wasmtime = { version = "51.0.1", default-features = false, features = ["component-model", "cranelift", "runtime"] }
+wasmtime = { version = "51.0.2", default-features = false, features = ["component-model", "cranelift", "runtime"] }
 x509-parser = "0.18"
 zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 html-escape = "0.3.1"

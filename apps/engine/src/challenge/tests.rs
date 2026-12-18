@@ -2,6 +2,62 @@ use super::*;
 use std::net::Ipv4Addr;
 
 #[test]
+fn decision_statistics_count_reasons_without_recording_site_names() {
+    let config: Config =
+        serde_yaml::from_str("{enabled: true, allow_local_replay_storage: true}").unwrap();
+    let challenge = Challenge::build(
+        &config,
+        &[],
+        "test-secret-with-at-least-32-characters",
+        None,
+    )
+    .unwrap();
+    challenge.record_decision("shop", "known_visitor");
+    challenge.record_decision("blog", "known_visitor");
+    challenge.record_decision("shop", "challenge_required");
+    let stats = challenge.stats();
+    assert_eq!(stats["decisions_total"]["known_visitor"], 2);
+    assert_eq!(stats["decisions_total"]["challenge_required"], 1);
+    assert!(!stats["decisions_total"].to_string().contains("shop"));
+    assert_eq!(stats["site_stats"]["shop"]["decisions"]["known_visitor"], 1);
+    assert_eq!(stats["site_stats"]["blog"]["decisions"]["known_visitor"], 1);
+    assert_eq!(
+        stats["site_stats"]["shop"]["decisions"]["challenge_required"],
+        1
+    );
+}
+
+#[test]
+fn site_statistics_remain_complete_beyond_256_sites() {
+    let config: Config =
+        serde_yaml::from_str("{enabled: true, allow_local_replay_storage: true}").unwrap();
+    let challenge = Challenge::build(
+        &config,
+        &[],
+        "test-secret-with-at-least-32-characters",
+        None,
+    )
+    .unwrap();
+    for n in 0..1024 {
+        challenge.record_decision(&format!("site-{n}"), "known_visitor");
+    }
+    challenge.record_decision("site-1023", "known_visitor");
+    challenge.record_decision("", "known_visitor");
+    challenge.record_decision(&"x".repeat(129), "known_visitor");
+    let stats = challenge.stats();
+    assert_eq!(stats["site_stats"].as_object().unwrap().len(), 1024);
+    assert_eq!(
+        stats["site_stats"]["site-1023"]["decisions"]["known_visitor"],
+        2
+    );
+    assert_eq!(
+        stats["site_stats"]["site-0"]["decisions"]["known_visitor"],
+        1
+    );
+    assert_eq!(stats["site_stats_dropped_total"], 2);
+}
+
+#[test]
 fn automation_is_recognised_from_request_headers() {
     let with = |name: &'static str, value: &str| {
         let mut headers = HeaderMap::new();
@@ -96,7 +152,9 @@ async fn each_site_gets_its_own_challenge_page() {
             IpAddr::V4(Ipv4Addr::LOCALHOST),
             "127.0.0.1",
         );
-        let response = challenge.page(&scope, "0123456789abcdef", &assessment);
+        let response = challenge
+            .page(&scope, "0123456789abcdef", &assessment, None)
+            .await;
         let body = to_bytes(response.into_body(), MAX_PAGE_BYTES)
             .await
             .unwrap();
@@ -239,7 +297,9 @@ async fn pages_follow_the_host_name() {
             IpAddr::V4(Ipv4Addr::LOCALHOST),
             "127.0.0.1",
         );
-        let response = challenge.page(&scope, "0123456789abcdef", &assessment);
+        let response = challenge
+            .page(&scope, "0123456789abcdef", &assessment, None)
+            .await;
         let body = to_bytes(response.into_body(), MAX_PAGE_BYTES)
             .await
             .unwrap();

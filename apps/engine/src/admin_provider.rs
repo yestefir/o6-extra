@@ -107,6 +107,7 @@ const ENDPOINTS: &[(&str, &str)] = &[
     ("GET", "/v1/maintenance"),
     ("PUT", "/internal/maintenance"),
     ("POST", "/internal/identity/link"),
+    ("POST", "/internal/identity/device/v1"),
     ("GET", "/metrics"),
 ];
 
@@ -138,7 +139,7 @@ pub async fn run(args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Err
           {"module":"reputation","required":false,"version":"^1.0.0","active_when_missing":true,"fallback_behavior":"bans_unavailable","capabilities_used":["reputation.bans.list","reputation.bans.add","reputation.bans.remove"],"description":"Ban management; 503 when missing."},
           {"module":"rule-engine","required":false,"version":"^1.1.0","active_when_missing":true,"fallback_behavior":"rules_unavailable","capabilities_used":["rules.status","rules.categories","rules.runtime"],"description":"Rule and runtime status; readiness is false without it."},
           {"module":"rate-limit","required":false,"version":"^1.2.0","active_when_missing":true,"fallback_behavior":"rate_limit_disabled","capabilities_used":["rate-limit.status"],"description":"Rate limiter status."},
-          {"module":"challenge","required":false,"version":"^1.3.0","active_when_missing":true,"fallback_behavior":"challenge_unavailable","capabilities_used":["challenge.status","challenge.vouch","challenge.sites","challenge.site.set"],"description":"Challenge status, per-site switches and identity vouching."},
+          {"module":"challenge","required":false,"version":"^1.3.0","active_when_missing":true,"fallback_behavior":"challenge_unavailable","capabilities_used":["challenge.status","challenge.vouch","challenge.member-device","challenge.sites","challenge.site.set"],"description":"Challenge status, per-site switches and identity vouching."},
           {"module":"challenge-agear","required":false,"version":"^1.1.0","active_when_missing":true,"fallback_behavior":"defense_disabled","capabilities_used":["challenge.status"],"description":"Adaptive defense status."},
           {"module":"maintenance","required":false,"version":"^1.2.0","active_when_missing":true,"fallback_behavior":"maintenance_unavailable","capabilities_used":["maintenance.state","maintenance.set"],"description":"Maintenance mode state."},
         ],

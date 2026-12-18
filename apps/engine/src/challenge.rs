@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -62,6 +62,9 @@ mod policy;
 mod verify;
 pub use verify::automated_client;
 mod assessment;
+mod device;
+pub(crate) use device::MemberDeviceRequest;
+mod session_measurement;
 mod support;
 use support::*;
 
@@ -179,6 +182,8 @@ pub struct Config {
     mode: ProofMode,
     ttl_seconds: i64,
     trust_seconds: i64,
+    device_recognition: bool,
+    device_score_observation: bool,
     #[serde(deserialize_with = "default_on_null")]
     max_replay_entries: usize,
     allow_local_replay_storage: bool,
@@ -200,6 +205,8 @@ impl Default for Config {
             mode: ProofMode::Pow,
             ttl_seconds: 86_400,
             trust_seconds: 1_800,
+            device_recognition: false,
+            device_score_observation: false,
             max_replay_entries: 100_000,
             allow_local_replay_storage: false,
             exempt_paths: None,
@@ -282,8 +289,29 @@ pub struct Challenge {
     storage_errors: AtomicU64,
     nonce_retry_at: AtomicU64,
     rejected: Mutex<BTreeMap<String, u64>>,
+    decisions: Mutex<BTreeMap<&'static str, u64>>,
+    site_stats: Mutex<BTreeMap<String, SiteStats>>,
+    site_stats_dropped: AtomicU64,
+    measurement_errors: AtomicU64,
+    device_issued: AtomicU64,
+    device_recognized: AtomicU64,
+    device_storage_errors: AtomicU64,
+    device_enabled: bool,
+    device_score_enabled: bool,
+    device_score_errors: AtomicU64,
+    measurement_cache: Mutex<session_measurement::Cache>,
+    measurement_refreshing: AtomicBool,
     solve_sum_ns: AtomicU64,
     solve_buckets: [AtomicU64; 9],
+}
+
+#[derive(Default, serde::Serialize)]
+struct SiteStats {
+    pages: u64,
+    attempts: u64,
+    verified: u64,
+    rejected: u64,
+    decisions: BTreeMap<&'static str, u64>,
 }
 
 #[derive(Default)]
@@ -315,6 +343,7 @@ impl Local {
 pub struct Scope {
     site: String,
     fingerprint: String,
+    device_scope: String,
     origin: Option<(String, String)>,
     secure: bool,
     ip: IpAddr,

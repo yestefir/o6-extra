@@ -26,10 +26,12 @@ impl Scope {
             hash.update(value.as_bytes());
             hash.update(b"\0");
         }
+        let device_scope = hex(hash.clone().finish().as_ref());
         hash.update(ua);
         Self {
             site: site.to_owned(),
             fingerprint: hex(hash.finish().as_ref()),
+            device_scope,
             origin,
             secure: scheme.eq_ignore_ascii_case("https"),
             ip,
