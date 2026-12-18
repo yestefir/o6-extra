@@ -62,6 +62,7 @@ struct Settings {
     adaptive: bool,
     #[serde(deserialize_with = "super::default_on_null")]
     trust_seconds: i64,
+    device_recognition: bool,
     #[serde(deserialize_with = "super::default_on_null")]
     max_replay_entries: i64,
     allow_local_replay_storage: bool,
@@ -253,7 +254,7 @@ pub async fn run(args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Err
              "description": "Optional adaptive gear. When missing, difficulty is fixed from config.yml without visitor reputation exemption."},
             {"module": "redis", "required": false, "version": "^1.0.0",
              "active_when_missing": true, "fallback_behavior": "single_process_opt_in",
-             "capabilities_used": ["redis.get", "redis.set", "redis.compare-set", "redis.status"],
+             "capabilities_used": ["redis.get", "redis.set", "redis.delete", "redis.compare-set", "redis.indexed-create", "redis.indexed-values", "redis.registry-page", "redis.status"],
              "description": "Shared nonce/trust storage. Required unless single-process local replay storage is explicitly enabled; storage errors stop decisions."},
         ], "consumers": ["proxy"],
     }));

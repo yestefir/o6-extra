@@ -26,6 +26,9 @@ struct Config {
 #[derive(Default)]
 struct Request {
     key: String,
+    index: String,
+    registry: String,
+    site: String,
     value: String,
     expected: Option<String>,
     delta: i64,
@@ -68,6 +71,12 @@ impl<'de> Deserialize<'de> for Request {
                 while let Some(key) = map.next_key::<String>()? {
                     if waf::module::go_json_field_eq(&key, "key") {
                         decode_string(map.next_value()?, &mut request.key)?;
+                    } else if waf::module::go_json_field_eq(&key, "index") {
+                        decode_string(map.next_value()?, &mut request.index)?;
+                    } else if waf::module::go_json_field_eq(&key, "registry") {
+                        decode_string(map.next_value()?, &mut request.registry)?;
+                    } else if waf::module::go_json_field_eq(&key, "site") {
+                        decode_string(map.next_value()?, &mut request.site)?;
                     } else if waf::module::go_json_field_eq(&key, "value") {
                         decode_string(map.next_value()?, &mut request.value)?;
                     } else if waf::module::go_json_field_eq(&key, "expected") {
@@ -194,13 +203,16 @@ where
     }
 }
 
-const OPERATIONS: [&str; 10] = [
+const OPERATIONS: [&str; 13] = [
     "redis.get",
     "redis.set",
     "redis.delete",
     "redis.increment",
     "redis.quota.take",
     "redis.compare-set",
+    "redis.indexed-create",
+    "redis.indexed-values",
+    "redis.registry-page",
     "redis.adaptive.observe",
     "redis.adaptive.snapshot",
     "redis.adaptive.evaluate",
@@ -314,6 +326,45 @@ async fn dispatch(
                 .await
                 .map_err(|error| status_with_context(error, &context))?;
             Ok(json!({"updated": updated}))
+        }
+        "redis.indexed-create" => {
+            let created = store
+                .indexed_create_registered_with_context(
+                    key,
+                    &request.index,
+                    &request.value,
+                    request.epoch,
+                    ttl,
+                    if request.registry.is_empty() && request.site.is_empty() {
+                        None
+                    } else {
+                        Some((&request.registry, &request.site))
+                    },
+                    Some(&context),
+                )
+                .await
+                .map_err(|error| status_with_context(error, &context))?;
+            Ok(json!({"created": created}))
+        }
+        "redis.indexed-values" => {
+            let (cursor, values) = store
+                .indexed_values_with_context(
+                    &request.index,
+                    request.epoch,
+                    request.delta,
+                    &request.value,
+                    Some(&context),
+                )
+                .await
+                .map_err(|error| status_with_context(error, &context))?;
+            Ok(json!({"cursor": cursor, "values": values}))
+        }
+        "redis.registry-page" => {
+            let sites = store
+                .registry_page_with_context(&request.registry, &request.value, Some(&context))
+                .await
+                .map_err(|error| status_with_context(error, &context))?;
+            Ok(json!({"sites":sites}))
         }
         "redis.adaptive.observe" => {
             let (total, blocked, offenders) = store

@@ -207,6 +207,43 @@ refused with `"reason": "ai_bots"` or by User-Agent rules.
 - your own end-to-end tests and monitoring are blocked too. Give them an allowed
   address or an exempt path.
 
+## Device recognition (observation only)
+
+Device recognition is disabled by default. To enable it, configure the WAF or
+challenge module with:
+
+```yaml
+challenge:
+  device_recognition: true
+```
+
+In standalone challenge module settings, put `device_recognition: true` at the
+top level instead. Shared Redis and HTTPS are required. After a successful
+proof the WAF sets a host-only `__Host-waf_device` cookie with `Secure`,
+`HttpOnly`, `SameSite=Lax`, `Path=/` and a 30-day lifetime. The random 256-bit
+value is not an account identifier. Redis stores a hash of the value under a
+site, scheme and host scoped key with the same expiry; it stores no IP address
+or User-Agent in this record. A valid existing cookie is retained after a
+subsequent proof, even when the client's IP address changes. Cookie deletion,
+expiry, a new browser, or a different site/host produces a new device.
+
+Recognition is observation only. It does not issue clearance, exempt a request,
+change risk, or override a ban or any WAF rule. Existing clearance remains
+bound to the original IP. Recognition is checked only when a request reaches
+the challenge gate; the process-local `device_issued_total`,
+`device_recognized_total` and `device_storage_errors_total` in
+`GET /v1/challenge` describe events, not unique visitors. A storage failure
+does not deny or grant access and does not replace the existing device cookie.
+
+To revoke the current browser's device record, send a same-origin HTTPS `POST`
+to `/__waf/challenge` with header `X-WAF-Device: forget` and the browser's
+cookies. A `204` response deletes the record and expires the device cookie;
+`503` means deletion was unavailable. This does not revoke clearance or an
+application session. The browser can revoke an existing record even after the
+operator disables device recognition. A deleted cookie or expired Redis record is not recognized.
+Clients cannot use this endpoint to identify or revoke another browser unless
+they possess its cookie. Plan retention and disclosure for your deployment.
+
 ## Risk
 
 With `risk.enabled` the WAF weighs recent blocks, active PostgreSQL bans and an
@@ -237,6 +274,37 @@ history; without it the history lives in process memory.
 
 `GET /v1/challenge` reports issued pages, attempts, successes, rejections by
 reason and solve time buckets.
+
+It also reports `decisions_total`, a process-local counter by decision reason.
+The same counts are exported as `waf_challenge_decisions_total{reason="..."}`.
+Reasons include `challenge_required`, `clearance_or_vouch`, `known_visitor`,
+`shield_required`, `verified_crawler`, `policy_not_required` and automation
+decisions. Available reasons depend on the proxy or module gateway path. The
+clearance and database vouch checks share a reason because they use the same
+existing pass check. Counts reset when the process restarts; collect them from
+each replica and use a monitoring system for time ranges. They describe decisions,
+not unique visitors or completed challenges. Requests outside the challenge gate
+are not counted. At debug level, structured `challenge decision` logs include the
+site and reason; separate `challenge assessment` logs include the risk level,
+proof mode and difficulty. They omit the client address, cookie, token and path.
+Page issuance and verification success or rejection also emit site-scoped debug
+logs; rejections include their reason.
+
+`site_stats` contains per-site page, verification and decision counts for this
+process. It tracks site names of at most 128 bytes; updates with an empty or
+longer name are counted in `site_stats_dropped_total`. It resets on restart and
+is not aggregated across replicas. Memory usage grows with the number of distinct
+site names recorded by the process.
+The console displays the connected process's counters, not cluster totals.
+Redis-backed measurement site discovery uses the shared registry.
+
+`measurement` reports observed session outcomes by site over the last 23 hours.
+The reported exit rate excludes pending and unknown outcomes and is calculated
+only from tracked sessions. See [session measurement](challenge-session-measurement.md)
+for coverage and capacity limits.
+
+Page issuance and successful verification are separate counters, not a direct
+abandonment measure: retries, expiry and cross-replica handling can affect them.
 
 ## Custom pages
 

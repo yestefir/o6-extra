@@ -86,6 +86,7 @@ maintenance:
 
 challenge:
   enabled: false
+  device_recognition: false
   allow_local_replay_storage: false
   always_challenge: true
   pages_dir: pages/challenge

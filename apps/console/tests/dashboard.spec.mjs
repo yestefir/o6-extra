@@ -91,6 +91,9 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
         pages_issued_total: 11, verification_attempts_total: 9, verified_total: 7,
         storage_errors_total: 0, solve_duration_count: 7, solve_duration_sum_seconds: 3.5,
         rejected_total: { expired: 2 },
+        device_recognition_enabled: true, device_issued_total: 2, device_recognized_total: 3, device_storage_errors_total: 0,
+        site_stats: { shop: { pages: 6, attempts: 4, verified: 3, rejected: 1, decisions: {} } },
+        measurement: { available: true, stale: true, last_success_ms: 1730000000000, sites: { shop: { counts: { pending: 2, verified: 3, reported_exit: 1, unknown: 4 }, reported_exit_rate: 0.25 } } },
       },
       '/v1/events': degraded ? { error: 'Events unavailable' } :
         request.url.includes('ray=1234567890abcdef') ? [events[0]] :
@@ -257,6 +260,10 @@ test('loads the dashboard on login and keeps available data during a WAF outage'
     await expect(page.getByText('Redis · ok')).toBeVisible()
     await expect(page.getByText('500 ms', { exact: true })).toBeVisible()
     await expect(page.getByText('expired · 2')).toBeVisible()
+    await expect(page.getByText('Recognized device requests')).toContainText('3')
+    await expect(page.locator('.site-row').filter({ hasText: 'shop' })).toContainText('25.0%')
+    await expect(page.locator('.site-row').filter({ hasText: 'shop' })).toContainText('Unknown: 4')
+    await expect(page.getByText('The last refresh failed; the displayed measurement may be stale.')).toBeVisible()
     await page.getByLabel('Direct peer IP').fill('192.0.2.10')
     await page.getByLabel('X-Forwarded-For').fill('203.0.113.19, 192.0.2.1')
     await page.getByRole('button', { name: 'Resolve IP' }).click()

@@ -305,6 +305,10 @@ impl<'a> Exchange<'a> {
                 );
                 let database = state.events.database.as_deref();
                 if is_verify {
+                    let device_forget = request
+                        .headers()
+                        .get("x-waf-device")
+                        .is_some_and(|value| value == "forget");
                     let response = challenge
                         .verify(&binding, request, database, &decision)
                         .await;
@@ -322,11 +326,14 @@ impl<'a> Exchange<'a> {
                                 reason,
                             )
                             .await;
-                    } else {
+                    } else if !device_forget {
                         audit.observe(challenge::Observation::Challenged);
                     }
                     return Err(response);
                 }
+                challenge
+                    .observe_device(&binding, request.headers(), None)
+                    .await;
                 let crawler_exempt = if let Some(verdict) = &crawler_verdict {
                     verdict.verified
                 } else if decision.required
@@ -352,6 +359,7 @@ impl<'a> Exchange<'a> {
                 if decision.required && !crawler_exempt {
                     // Ahead of clearance cookies and known-visitor exemptions.
                     if challenge::automated_client(request.headers()) {
+                        challenge.record_decision(&site.site.name, "automation_blocked");
                         let ray = audit.record(
                             "js_challenge",
                             "automation-client",
@@ -378,13 +386,23 @@ impl<'a> Exchange<'a> {
                             "challenge state unavailable",
                         ));
                     };
-                    let cleared = challenge.can_pass(&binding, request.headers(), &assessment)
-                        || (!shielded
-                            && challenge
-                                .known(client_ip, &decision, database, &assessment)
-                                .await);
+                    challenge.log_assessment(&site.site.name, &assessment);
+                    let cleared = if challenge.can_pass(&binding, request.headers(), &assessment) {
+                        challenge.record_decision(&site.site.name, "clearance_or_vouch");
+                        true
+                    } else if !shielded
+                        && challenge
+                            .known(client_ip, &decision, database, &assessment)
+                            .await
+                    {
+                        challenge.record_decision(&site.site.name, "known_visitor");
+                        true
+                    } else {
+                        false
+                    };
                     if !cleared {
                         if shielded {
+                            challenge.record_decision(&site.site.name, "shield_required");
                             let ray = audit.record(
                                 "path_shield",
                                 "shield-clearance-required",
@@ -397,6 +415,7 @@ impl<'a> Exchange<'a> {
                     }))).into_response(), ray));
                         }
                         let ray = crate::events::ray_id();
+                        challenge.record_decision(&site.site.name, "challenge_required");
                         audit.record(
                             "js_challenge",
                             "challenge-issued",
@@ -404,15 +423,22 @@ impl<'a> Exchange<'a> {
                             "challenged",
                             &format!("ray={ray}"),
                         );
-                        return Err(challenge.required_response(
-                            &method,
-                            &target_uri,
-                            request.headers(),
-                            &binding,
-                            &ray,
-                            &assessment,
-                        ));
+                        return Err(challenge
+                            .required_response(
+                                &method,
+                                &target_uri,
+                                request.headers(),
+                                &binding,
+                                &ray,
+                                &assessment,
+                                None,
+                            )
+                            .await);
                     }
+                } else if crawler_exempt {
+                    challenge.record_decision(&site.site.name, "verified_crawler");
+                } else {
+                    challenge.record_decision(&site.site.name, "policy_not_required");
                 }
             } else if is_verify {
                 return Err(error(StatusCode::NOT_FOUND, "not found"));

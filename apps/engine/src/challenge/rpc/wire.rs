@@ -7,6 +7,7 @@ impl Settings {
             difficulty: u32::try_from(self.difficulty).unwrap_or(0),
             ttl_seconds: self.ttl_seconds,
             trust_seconds: self.trust_seconds,
+            device_recognition: self.device_recognition,
             max_replay_entries: usize::try_from(self.max_replay_entries).unwrap_or(0),
             allow_local_replay_storage: self.allow_local_replay_storage,
             always_challenge: self.always_challenge.unwrap_or(true),

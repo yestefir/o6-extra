@@ -36,6 +36,9 @@ impl Challenge {
         if redis.is_none() && !config.allow_local_replay_storage {
             return Err("challenge requires shared Redis replay storage; set allow_local_replay_storage: true only for a single process".into());
         }
+        if config.device_recognition && redis.is_none() {
+            return Err("device recognition requires shared Redis storage".into());
+        }
         if redis.is_none() {
             tracing::warn!(
                 "challenge replay protection is process-local; tokens may be reused across replicas"
@@ -161,6 +164,16 @@ impl Challenge {
             storage_errors: AtomicU64::new(0),
             nonce_retry_at: AtomicU64::new(0),
             rejected: Mutex::default(),
+            decisions: Mutex::default(),
+            site_stats: Mutex::default(),
+            site_stats_dropped: AtomicU64::new(0),
+            measurement_errors: AtomicU64::new(0),
+            device_issued: AtomicU64::new(0),
+            device_recognized: AtomicU64::new(0),
+            device_storage_errors: AtomicU64::new(0),
+            device_enabled: config.device_recognition,
+            measurement_cache: Mutex::default(),
+            measurement_refreshing: AtomicBool::new(false),
             solve_sum_ns: AtomicU64::new(0),
             solve_buckets: std::array::from_fn(|_| AtomicU64::new(0)),
         }))

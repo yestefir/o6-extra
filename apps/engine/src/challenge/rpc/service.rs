@@ -111,6 +111,7 @@ impl Service {
         match operation {
             "challenge.status" => {
                 let mut status = self.challenge.stats();
+                status["measurement"] = self.challenge.measurement_cached();
                 status["ready"] = json!(self.challenge.ready(Some(context)).await);
                 return Ok(status);
             }
@@ -319,17 +320,46 @@ impl Service {
                 .enabled_for_with_context(&input.site, Some(context))
                 .await
         {
+            self.challenge.record_decision(&input.site, "disabled");
             return Ok(json!({"allowed": true}));
         }
         let decision = self
             .decision(context, &input.site, &input.ip, gateway)
             .await?;
+        if gateway && !verification && self.challenge.device_enabled {
+            if let Ok(headers) = decode_go_headers(input.header.clone().unwrap_or_default()) {
+                let scheme = if headers.get("x-forwarded-proto").is_some_and(|value| {
+                    waf::module::go_json_field_eq(
+                        &String::from_utf8_lossy(value.as_bytes()),
+                        "https",
+                    )
+                }) {
+                    "https"
+                } else {
+                    "http"
+                };
+                let scope = Scope::new(&input.site, scheme, &input.host, &headers, ip, &input.ip);
+                self.challenge
+                    .observe_device(&scope, &headers, Some(context))
+                    .await;
+            }
+        }
         if gateway
             && !verification
             && (verified
                 || self.challenge.exempt(&input.site, &target.path, false)
                 || !decision.required)
         {
+            self.challenge.record_decision(
+                &input.site,
+                if verified {
+                    "verified_crawler"
+                } else if self.challenge.exempt(&input.site, &target.path, false) {
+                    "exempt_path"
+                } else {
+                    "policy_not_required"
+                },
+            );
             return Ok(json!({"allowed": true}));
         }
         if gateway && verification && input.body.len() > 4096 {
@@ -345,6 +375,9 @@ impl Service {
         };
         let scope = Scope::new(&input.site, scheme, &input.host, &headers, ip, &input.ip);
         let response = if verification {
+            let device_forget = headers
+                .get("x-waf-device")
+                .is_some_and(|value| value == "forget");
             let mut request = Request::new(Body::from(input.body));
             *request.method_mut() = method;
             *request.uri_mut() = target.uri;
@@ -353,7 +386,7 @@ impl Service {
                 .challenge
                 .verify_with_context(&scope, request, None, &decision, Some(context))
                 .await;
-            if gateway {
+            if gateway && !device_forget {
                 let blocked = response
                     .headers()
                     .get("x-waf-challenge-failure")
@@ -379,22 +412,42 @@ impl Service {
                 .assess_with_context(&scope, None, &decision, Some(context))
                 .await
                 .map_err(|_| Status::unknown("shared challenge storage unavailable"))?;
+            if gateway {
+                self.challenge.log_assessment(&input.site, &assessment);
+            }
             // Automation never gets a clearance or an exemption.
-            let cleared = !super::super::automated_client(&headers)
-                && (self.challenge.can_pass(&scope, &headers, &assessment)
-                    || (gateway && self.challenge.known(ip, &decision, None, &assessment).await)
-                    || (operation != "challenge.page"
-                        && self.challenge.adaptive.is_some()
-                        && assessment.level != super::super::risk::Level::Malicious
-                        && self
-                            .grants
-                            .active_with_context(
-                                &self.challenge,
-                                &input.ip,
-                                &assessment.signal,
-                                Some(context),
-                            )
-                            .await?));
+            let automated = super::super::automated_client(&headers);
+            let mut reason = "challenge_required";
+            let cleared = if automated {
+                reason = "automation_requires_challenge";
+                false
+            } else if self.challenge.can_pass(&scope, &headers, &assessment) {
+                reason = "clearance_or_vouch";
+                true
+            } else if gateway && self.challenge.known(ip, &decision, None, &assessment).await {
+                reason = "known_visitor";
+                true
+            } else {
+                let granted = operation != "challenge.page"
+                    && self.challenge.adaptive.is_some()
+                    && assessment.level != super::super::risk::Level::Malicious
+                    && self
+                        .grants
+                        .active_with_context(
+                            &self.challenge,
+                            &input.ip,
+                            &assessment.signal,
+                            Some(context),
+                        )
+                        .await?;
+                if granted {
+                    reason = "address_grant";
+                }
+                granted
+            };
+            if gateway {
+                self.challenge.record_decision(&input.site, reason);
+            }
             if operation == "challenge.clearance" || (gateway && cleared) {
                 return Ok(json!({"allowed": cleared}));
             }
@@ -402,17 +455,22 @@ impl Service {
             if gateway {
                 self.observe(context, &input.site, ip, &input.ip, "challenged")
                     .await?;
-                self.challenge.required_response(
-                    &method,
-                    &target.uri,
-                    &headers,
-                    &scope,
-                    &ray,
-                    &assessment,
-                )
+                self.challenge
+                    .required_response(
+                        &method,
+                        &target.uri,
+                        &headers,
+                        &scope,
+                        &ray,
+                        &assessment,
+                        Some(context),
+                    )
+                    .await
             } else {
                 // The explicit challenge.page operation always renders the template.
-                self.challenge.page(&scope, &ray, &assessment)
+                self.challenge
+                    .page(&scope, &ray, &assessment, Some(context))
+                    .await
             }
         };
         if response

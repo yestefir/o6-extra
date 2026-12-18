@@ -2,7 +2,11 @@ use super::*;
 
 pub(super) async fn challenge_status(State(state): State<AdminState>) -> Response {
     match state.challenge.as_ref() {
-        Some(challenge) => private_json(challenge.stats()),
+        Some(challenge) => {
+            let mut stats = challenge.stats();
+            stats["measurement"] = challenge.measurement_cached();
+            private_json(stats)
+        }
         None => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Challenge is not configured",

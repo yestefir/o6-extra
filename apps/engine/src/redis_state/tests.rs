@@ -15,8 +15,138 @@ async fn rejects_invalid_inputs_before_connecting() {
             .compare_and_swap("key", None, &"a".repeat(MAX_VALUE_BYTES + 1), ttl)
             .await
             .unwrap_err(),
+        store
+            .indexed_create_with_context("same", "same", "value", 1, ttl, None)
+            .await
+            .unwrap_err(),
+        store
+            .indexed_create_with_context("item", "index", "value", -1, ttl, None)
+            .await
+            .unwrap_err(),
     ] {
         assert!(matches!(error, Error::Invalid(_)));
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]
+async fn indexed_create_is_atomic_and_idempotent() {
+    let endpoint = std::env::var("WAF_TEST_REDIS_URL").unwrap();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let namespace = format!("waf-index-test:{}:{stamp}:", std::process::id());
+    let store = Store::new(&endpoint, &namespace, Duration::from_secs(2)).unwrap();
+    let ttl = Duration::from_secs(60);
+    let (a, b) = tokio::join!(
+        store.indexed_create_with_context("item", "index", "one", 123, ttl, None),
+        store.indexed_create_with_context("item", "index", "two", 123, ttl, None),
+    );
+    assert_ne!(a.unwrap(), b.unwrap());
+    for n in 0..520 {
+        assert!(
+            store
+                .indexed_create_with_context(&format!("page-{n}"), "pages", "entry", 100, ttl, None)
+                .await
+                .unwrap()
+        );
+    }
+    let (cursor, first_page) = store
+        .indexed_values_with_context("pages", 0, 200, "", None)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .indexed_create_with_context("a-earlier", "pages", "late", 100, ttl, None)
+            .await
+            .unwrap()
+    );
+    let (_, second_page) = store
+        .indexed_values_with_context("pages", 0, 200, &cursor, None)
+        .await
+        .unwrap();
+    assert_eq!(first_page.len(), 512);
+    assert_eq!(second_page.len(), 8);
+    for n in 0..530 {
+        assert!(
+            store
+                .indexed_create_registered_with_context(
+                    &format!("registered-{n}"),
+                    "registered-index",
+                    "entry",
+                    100,
+                    ttl,
+                    Some(("site-registry", &format!("site-{n:03}"))),
+                    None
+                )
+                .await
+                .unwrap()
+        );
+    }
+    let sites_first = store
+        .registry_page_with_context("site-registry", "", None)
+        .await
+        .unwrap();
+    let sites_second = store
+        .registry_page_with_context("site-registry", sites_first.last().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(sites_first.len(), 512);
+    assert_eq!(sites_second.len(), 18);
+    store
+        .set("invalid-registry", "not-a-set", ttl)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .indexed_create_registered_with_context(
+                "missing-record",
+                "registered-index",
+                "entry",
+                100,
+                ttl,
+                Some(("invalid-registry", "shop")),
+                None
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(store.get("missing-record").await.unwrap(), None);
+    let (_, values) = store
+        .indexed_values_with_context("index", 100, 130, "", None)
+        .await
+        .unwrap();
+    assert_eq!(values.len(), 1);
+    assert_eq!(values[0], store.get("item").await.unwrap().unwrap());
+    assert!(
+        store
+            .indexed_values_with_context("index", 124, 130, "", None)
+            .await
+            .unwrap()
+            .1
+            .is_empty()
+    );
+    let members: Vec<String> = store
+        .query(
+            redis::cmd("ZRANGE")
+                .arg(format!("{namespace}index"))
+                .arg(0)
+                .arg(-1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(members, vec![format!("{namespace}item")]);
+    store.set("bad-index", "wrong-type", ttl).await.unwrap();
+    assert!(
+        store
+            .indexed_create_with_context("orphan", "bad-index", "value", 123, ttl, None)
+            .await
+            .is_err()
+    );
+    assert_eq!(store.get("orphan").await.unwrap(), None);
+    for key in ["item", "index", "bad-index"] {
+        store.delete(key).await.unwrap();
     }
 }
 

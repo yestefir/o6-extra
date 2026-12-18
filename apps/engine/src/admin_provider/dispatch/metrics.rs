@@ -222,6 +222,25 @@ pub(super) async fn prometheus(call: Call) -> Result<Response, Status> {
                     ));
                 }
             }
+            body.push_str("# TYPE waf_challenge_decisions_total counter\n");
+            for name in [
+                "device_issued_total",
+                "device_recognized_total",
+                "device_storage_errors_total",
+            ] {
+                body.push_str(&format!(
+                    "# TYPE waf_challenge_{name} counter\nwaf_challenge_{name} {}\n",
+                    challenge[name].as_u64().unwrap_or(0)
+                ));
+            }
+            if let Some(decisions) = challenge["decisions_total"].as_object() {
+                for (reason, count) in decisions {
+                    body.push_str(&format!(
+                        "waf_challenge_decisions_total{{reason={reason:?}}} {}\n",
+                        count.as_u64().unwrap_or(0)
+                    ));
+                }
+            }
             body.push_str(&format!("# TYPE waf_challenge_replay_entries gauge\nwaf_challenge_replay_entries {}\n# TYPE waf_challenge_replay_capacity gauge\nwaf_challenge_replay_capacity {}\n# TYPE waf_challenge_solve_duration_seconds histogram\n",challenge["replay_entries"].as_i64().unwrap_or(0),challenge["replay_capacity"].as_i64().unwrap_or(0)));
             if let Some(buckets) = challenge["solve_duration_buckets"].as_array() {
                 for bucket in buckets {
