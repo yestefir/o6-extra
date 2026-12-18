@@ -63,6 +63,7 @@ mod verify;
 pub use verify::automated_client;
 mod assessment;
 mod device;
+pub(crate) use device::MemberDeviceRequest;
 mod session_measurement;
 mod support;
 use support::*;

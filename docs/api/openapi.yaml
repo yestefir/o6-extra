@@ -872,6 +872,42 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /internal/identity/device/v1:
+    post:
+      tags: [identity]
+      summary: Associate or revoke a member's browser device
+      description: Signed server-to-server request; the application authenticates the member and obtains the device cookie from the same request. Observation only.
+      operationId: memberDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [site, host, account_ref, action]
+              additionalProperties: false
+              properties:
+                site: { type: string }
+                host: { type: string }
+                account_ref: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,128}$", description: Site-scoped pseudonymous member reference }
+                device_id: { type: string, pattern: "^[0-9a-f]{64}$", description: Required except for revoke_all }
+                action: { type: string, enum: [link, status, unlink, revoke_all] }
+      responses:
+        "200":
+          description: Association outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome]
+                properties:
+                  outcome: { type: string, enum: [linked, unlinked, revoked] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Device does not exist or has expired }
+        "409": { description: Device is associated with another member }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
   /v1/config:
     get:
       tags: [config]

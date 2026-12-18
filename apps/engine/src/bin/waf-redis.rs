@@ -29,6 +29,7 @@ struct Request {
     index: String,
     registry: String,
     site: String,
+    generation: String,
     value: String,
     expected: Option<String>,
     delta: i64,
@@ -77,6 +78,8 @@ impl<'de> Deserialize<'de> for Request {
                         decode_string(map.next_value()?, &mut request.registry)?;
                     } else if waf::module::go_json_field_eq(&key, "site") {
                         decode_string(map.next_value()?, &mut request.site)?;
+                    } else if waf::module::go_json_field_eq(&key, "generation") {
+                        decode_string(map.next_value()?, &mut request.generation)?;
                     } else if waf::module::go_json_field_eq(&key, "value") {
                         decode_string(map.next_value()?, &mut request.value)?;
                     } else if waf::module::go_json_field_eq(&key, "expected") {
@@ -203,7 +206,7 @@ where
     }
 }
 
-const OPERATIONS: [&str; 13] = [
+const OPERATIONS: [&str; 14] = [
     "redis.get",
     "redis.set",
     "redis.delete",
@@ -213,6 +216,7 @@ const OPERATIONS: [&str; 13] = [
     "redis.indexed-create",
     "redis.indexed-values",
     "redis.registry-page",
+    "redis.device-member",
     "redis.adaptive.observe",
     "redis.adaptive.snapshot",
     "redis.adaptive.evaluate",
@@ -366,6 +370,20 @@ async fn dispatch(
                 .map_err(|error| status_with_context(error, &context))?;
             Ok(json!({"sites":sites}))
         }
+        "redis.device-member" => {
+            let outcome = store
+                .device_member_with_context(
+                    key,
+                    &request.index,
+                    &request.value,
+                    &request.operation_id,
+                    &request.generation,
+                    Some(&context),
+                )
+                .await
+                .map_err(|error| status_with_context(error, &context))?;
+            Ok(json!({"outcome": outcome}))
+        }
         "redis.adaptive.observe" => {
             let (total, blocked, offenders) = store
                 .adaptive_observe_with_context(
@@ -430,6 +448,55 @@ async fn dispatch(
             Ok(json!({"ready": true}))
         }
         _ => Err(Status::unimplemented("unknown Redis operation")),
+    }
+}
+
+#[cfg(test)]
+mod member_tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]
+    async fn member_operation_is_available_through_module_dispatch() {
+        let endpoint = std::env::var("WAF_TEST_REDIS_URL").unwrap();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let store = Store::new(
+            &endpoint,
+            &format!("member-rpc-test:{stamp}:"),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        store
+            .set("device", "v1", Duration::from_secs(30))
+            .await
+            .unwrap();
+        let account = "a".repeat(64);
+        let generation = "b".repeat(32);
+        for (action, expected) in [
+            ("link", "linked"),
+            ("status", "linked"),
+            ("revoke_all", "revoked"),
+            ("status", "unlinked"),
+        ] {
+            let next_generation = if action == "revoke_all" {
+                "c".repeat(32)
+            } else {
+                generation.clone()
+            };
+            let payload = serde_json::value::to_raw_value(&json!({"key":"device","index":"epoch","value":account,"operation_id":action,"generation":next_generation})).unwrap();
+            let result = dispatch(
+                store.clone(),
+                "redis.device-member",
+                payload,
+                CallContext::with_timeout(Duration::from_secs(2)),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result["outcome"], expected);
+        }
     }
 }
 

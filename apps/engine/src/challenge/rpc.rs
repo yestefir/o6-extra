@@ -35,7 +35,7 @@ use wire::*;
 mod service;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
-const OPERATIONS: [&str; 9] = [
+const OPERATIONS: [&str; 10] = [
     "challenge.check",
     "challenge.observe",
     "challenge.status",
@@ -45,6 +45,7 @@ const OPERATIONS: [&str; 9] = [
     "challenge.verify",
     "challenge.clearance",
     "challenge.vouch",
+    "challenge.member-device",
 ];
 
 #[derive(Default, Deserialize)]
@@ -243,7 +244,7 @@ pub async fn run(args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Err
         "name": "Browser Challenge",
         "description": "Site-scoped browser proof-of-work and interactive challenges with clearance verification",
         "provides": [
-            "challenge.check", "challenge.status", "challenge.vouch", "challenge.sites",
+            "challenge.check", "challenge.status", "challenge.vouch", "challenge.member-device", "challenge.sites",
             "challenge.site.set", "challenge.observe", "challenge.page", "challenge.verify",
             "challenge.clearance"
         ],
@@ -254,7 +255,7 @@ pub async fn run(args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Err
              "description": "Optional adaptive gear. When missing, difficulty is fixed from config.yml without visitor reputation exemption."},
             {"module": "redis", "required": false, "version": "^1.0.0",
              "active_when_missing": true, "fallback_behavior": "single_process_opt_in",
-             "capabilities_used": ["redis.get", "redis.set", "redis.delete", "redis.compare-set", "redis.indexed-create", "redis.indexed-values", "redis.registry-page", "redis.status"],
+             "capabilities_used": ["redis.get", "redis.set", "redis.delete", "redis.compare-set", "redis.indexed-create", "redis.indexed-values", "redis.registry-page", "redis.device-member", "redis.status"],
              "description": "Shared nonce/trust storage. Required unless single-process local replay storage is explicitly enabled; storage errors stop decisions."},
         ], "consumers": ["proxy"],
     }));

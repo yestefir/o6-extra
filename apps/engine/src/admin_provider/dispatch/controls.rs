@@ -1,5 +1,52 @@
 use super::*;
 
+pub(super) async fn member_device(call: Call) -> Result<Response, Status> {
+    let Call {
+        context,
+        services,
+        timeout,
+        request,
+        ..
+    } = call;
+    if request.body.len() > 4096 {
+        return make_response(400, json!({"error":"invalid device association request"}));
+    }
+    let input = match strict_json(
+        &request.body,
+        &["site", "host", "account_ref", "device_id", "action"],
+        &[],
+    ) {
+        Ok(value) => value,
+        Err(_) => return make_response(400, json!({"error":"invalid device association request"})),
+    };
+    let Some(client) = services.challenge.as_ref() else {
+        return make_response(503, json!({"error":"device recognition unavailable"}));
+    };
+    let result: Value = match client
+        .call_with_context_timeout(&context, "challenge.member-device", input, timeout)
+        .await
+    {
+        Ok(value) => value,
+        Err(_) => return make_response(503, json!({"error":"device association unavailable"})),
+    };
+    match result["error"].as_str() {
+        Some("invalid") => {
+            make_response(400, json!({"error":"invalid device association request"}))
+        }
+        Some("missing") => make_response(404, json!({"error":"device not found"})),
+        Some("conflict") => make_response(409, json!({"error":"device already associated"})),
+        Some(_) => make_response(503, json!({"error":"device association unavailable"})),
+        None if matches!(
+            result["outcome"].as_str(),
+            Some("linked" | "unlinked" | "revoked")
+        ) =>
+        {
+            make_response(200, result)
+        }
+        None => make_response(503, json!({"error":"device association unavailable"})),
+    }
+}
+
 pub(super) async fn challenge_status(call: Call) -> Result<Response, Status> {
     let Call {
         context,

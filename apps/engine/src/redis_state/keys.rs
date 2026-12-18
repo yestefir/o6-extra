@@ -1,6 +1,73 @@
 use super::*;
 
 impl Store {
+    /// Atomically associate a device with a pseudonymous account without
+    /// extending the device's lifetime; account epochs support bulk revocation.
+    pub async fn device_member_with_context(
+        &self,
+        device: &str,
+        epoch_key: &str,
+        account: &str,
+        operation: &str,
+        generation: &str,
+        context: Option<&CallContext>,
+    ) -> Result<String, Error> {
+        if account.len() != 64
+            || !account
+                .bytes()
+                .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(&v))
+            || !matches!(operation, "link" | "unlink" | "status" | "revoke_all")
+            || generation.len() != 32
+            || !generation
+                .bytes()
+                .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(&v))
+        {
+            return Err(Error::Invalid("invalid device member operation"));
+        }
+        let device = self.key(device)?;
+        let epoch_key = self.key(epoch_key)?;
+        if device == epoch_key {
+            return Err(Error::Invalid("invalid device member keys"));
+        }
+        let script = Script::new(
+            r#"
+            local ttl = 2592000000
+            local op, account, new_generation = ARGV[1], ARGV[2], ARGV[3]
+            if op == 'revoke_all' then
+                redis.call('SET', KEYS[2], new_generation, 'PX', ttl)
+                return 'revoked'
+            end
+            local device = redis.call('GET', KEYS[1])
+            if not device or redis.call('PTTL', KEYS[1]) <= 0 then return 'missing' end
+            local owner, generation = string.match(device, '^m1:([0-9a-f]+):([0-9a-f]+)$')
+            if device ~= 'v1' and not owner then return 'invalid' end
+            if op == 'status' then
+                if owner ~= account then return 'unlinked' end
+                local current = redis.call('GET', KEYS[2])
+                return current and generation == current and 'linked' or 'unlinked'
+            end
+            if op == 'unlink' then
+                if not owner then return 'unlinked' end
+                if owner ~= account then return 'conflict' end
+                redis.call('SET', KEYS[1], 'v1', 'KEEPTTL')
+                return 'unlinked'
+            end
+            if owner and owner ~= account then return 'conflict' end
+            local epoch = redis.call('GET', KEYS[2])
+            if not epoch then redis.call('SET', KEYS[2], new_generation, 'PX', ttl); epoch = new_generation
+            else redis.call('PEXPIRE', KEYS[2], ttl) end
+            redis.call('SET', KEYS[1], 'm1:' .. account .. ':' .. epoch, 'KEEPTTL')
+            return 'linked'
+        "#,
+        );
+        let mut call = script.prepare_invoke();
+        call.key(device)
+            .key(epoch_key)
+            .arg(operation)
+            .arg(account)
+            .arg(generation);
+        self.invoke_with_context(&call, context).await
+    }
     /// Read a page from a time range. Missing records or cursors are errors so
     /// callers cannot mistake an incomplete cohort for a total.
     pub async fn indexed_values_with_context(

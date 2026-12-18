@@ -16,6 +16,50 @@ pub(super) enum Storage {
 }
 
 impl Storage {
+    pub async fn device_member_for(
+        &self,
+        context: Option<&CallContext>,
+        device: &str,
+        epoch: &str,
+        account: &str,
+        operation: &str,
+        generation: &str,
+    ) -> Result<String, StorageError> {
+        match self {
+            Self::Direct(store) => Ok(store
+                .device_member_with_context(device, epoch, account, operation, generation, context)
+                .await?),
+            Self::Module(client) => {
+                #[derive(Deserialize)]
+                struct Reply {
+                    outcome: String,
+                }
+                let payload = json!({"key":device,"index":epoch,"value":account,"operation_id":operation,"generation":generation});
+                let reply: Reply = match context {
+                    Some(context) => {
+                        client
+                            .call_with_context_timeout(
+                                context,
+                                "redis.device-member",
+                                payload,
+                                Duration::from_millis(500),
+                            )
+                            .await?
+                    }
+                    None => {
+                        client
+                            .call_with_timeout(
+                                "redis.device-member",
+                                payload,
+                                Duration::from_millis(500),
+                            )
+                            .await?
+                    }
+                };
+                Ok(reply.outcome)
+            }
+        }
+    }
     pub async fn delete_for(
         &self,
         context: Option<&CallContext>,

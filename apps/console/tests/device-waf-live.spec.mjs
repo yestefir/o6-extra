@@ -1,10 +1,14 @@
 import { chromium, expect, test } from '@playwright/test'
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createConnection } from 'node:net'
+import { request as httpsRequest } from 'node:https'
 
 const url = process.env.WAF_DEVICE_E2E_URL
 const secret = process.env.WAF_E2E_CHALLENGE_SECRET
 const redisPort = process.env.WAF_E2E_REDIS_PORT
+const adminUrl = process.env.WAF_E2E_ADMIN_URL
+const adminKey = process.env.WAF_E2E_ADMIN_KEY
+const adminSecret = process.env.WAF_E2E_ADMIN_SECRET
 test.skip(!url || !secret || !redisPort, 'Requires the local HTTPS device-recognition WAF and Redis test setup')
 
 async function redisGet(key) {
@@ -24,6 +28,26 @@ async function redisGet(key) {
       resolve(buffer.subarray(end + 2, end + 2 + size).toString())
       socket.end()
     })
+  })
+}
+
+async function memberRequest(payload, signed = true) {
+  const body = JSON.stringify(payload)
+  const path = '/internal/identity/device/v1'
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const nonce = randomBytes(16).toString('hex')
+  const digest = createHash('sha256').update(body).digest('hex')
+  const signature = createHmac('sha256', adminSecret).update(`POST\n${path}\n${timestamp}\n${nonce}\n${digest}`).digest('hex')
+  const headers = { 'Content-Type': 'application/json' }
+  if (signed) Object.assign(headers, { Authorization: `WAF-HMAC-SHA256 Credential=${adminKey}, Signature=${signature}`, 'X-WAF-Date': timestamp, 'X-WAF-Nonce': nonce, 'X-WAF-Content-SHA256': digest })
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(new URL(path, adminUrl), { method: 'POST', headers, rejectUnauthorized: false }, res => {
+      let text = ''
+      res.on('data', chunk => { text += chunk })
+      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(body)
   })
 }
 
@@ -56,13 +80,35 @@ test('HTTPS WAF retains a device across an IP change and revokes it', async () =
     const scope = sha(`browser-test\0https\0${new URL(url).host}\0`)
     const key = `waf:module:challenge:v1:${sha(secret)}:device:${scope}:${sha(device.value)}`
     expect(await redisGet(key)).toBe('v1')
+    const memberInput = adminUrl && adminKey && adminSecret
+      ? { site: 'browser-test', host: new URL(url).host, account_ref: 'opaque-member-42', device_id: device.value, action: 'link' }
+      : null
+    if (memberInput) {
+      const input = memberInput
+      expect((await memberRequest(input, false)).status).toBe(401)
+      expect(await memberRequest(input)).toEqual({ status: 200, body: { outcome: 'linked' } })
+      expect(await memberRequest({ ...input, action: 'status' })).toEqual({ status: 200, body: { outcome: 'linked' } })
+      expect((await memberRequest({ ...input, account_ref: 'other-member' })).status).toBe(409)
+      expect((await memberRequest({ ...input, host: 'wrong.example' })).status).toBe(404)
+      expect(await memberRequest({ site: input.site, host: input.host, account_ref: input.account_ref, action: 'revoke_all' })).toEqual({ status: 200, body: { outcome: 'revoked' } })
+      expect(await memberRequest({ ...input, action: 'status' })).toEqual({ status: 200, body: { outcome: 'unlinked' } })
+      expect(await memberRequest(input)).toEqual({ status: 200, body: { outcome: 'linked' } })
+    }
     await context.setExtraHTTPHeaders({ 'sec-ch-ua': hints, 'x-forwarded-for': '198.51.100.20' })
     expect((await page.goto(url + '/catalog')).status()).toBe(503)
     expect((await context.cookies()).find(cookie => cookie.name === '__Host-waf_device').value).toBe(device.value)
-    expect(await redisGet(key)).toBe('v1')
+    if (memberInput) {
+      expect(await memberRequest({ ...memberInput, action: 'status' })).toEqual({ status: 200, body: { outcome: 'linked' } })
+      expect(await memberRequest({ ...memberInput, action: 'unlink' })).toEqual({ status: 200, body: { outcome: 'unlinked' } })
+      expect(await redisGet(key)).toBe('v1')
+      expect(await memberRequest(memberInput)).toEqual({ status: 200, body: { outcome: 'linked' } })
+    } else {
+      expect(await redisGet(key)).toBe('v1')
+    }
     expect(await page.evaluate(async () => (await fetch('/__waf/challenge', { method: 'POST', headers: { 'X-WAF-Device': 'forget' } })).status)).toBe(204)
     expect((await context.cookies()).some(cookie => cookie.name === '__Host-waf_device')).toBe(false)
     expect(await redisGet(key)).toBeNull()
+    if (memberInput) expect((await memberRequest({ ...memberInput, action: 'status' })).status).toBe(404)
   } finally {
     await context.close()
     await browser.close()

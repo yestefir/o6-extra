@@ -109,6 +109,19 @@ impl Service {
         payload_present: bool,
     ) -> Result<Value, Status> {
         match operation {
+            "challenge.member-device" => {
+                if !payload_present {
+                    return Err(Status::unknown("device association request required"));
+                }
+                let input = serde_json::from_str::<super::super::MemberDeviceRequest>(raw.get())
+                    .map_err(|_| Status::invalid_argument("invalid device association request"))?;
+                return Ok(
+                    match self.challenge.member_device(&input, Some(context)).await {
+                        Ok(outcome) => json!({"outcome": outcome}),
+                        Err(reason) => json!({"error":reason}),
+                    },
+                );
+            }
             "challenge.status" => {
                 let mut status = self.challenge.stats();
                 status["measurement"] = self.challenge.measurement_cached();

@@ -6,6 +6,32 @@ const DEVICE_COOKIE: &str = "__Host-waf_device";
 const DEVICE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const LOOKUP_TIMEOUT: Duration = Duration::from_millis(150);
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MemberDeviceRequest {
+    pub site: String,
+    pub host: String,
+    pub account_ref: String,
+    #[serde(default)]
+    pub device_id: String,
+    pub action: String,
+}
+
+fn valid_id(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+fn valid_record(value: &str) -> bool {
+    if value == "v1" {
+        return true;
+    }
+    let parts: Vec<_> = value.split(':').collect();
+    matches!(parts.as_slice(), ["m1", account, epoch] if valid_id(account) && epoch.len() == 32 && epoch.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Lookup {
     Known,
@@ -35,6 +61,89 @@ fn cookie_value(headers: &HeaderMap) -> Option<&str> {
 }
 
 impl Challenge {
+    /// The management caller must authenticate the application and obtain the
+    /// device ID from the same authenticated browser request, not user input.
+    pub(crate) async fn member_device(
+        &self,
+        request: &MemberDeviceRequest,
+        context: Option<&CallContext>,
+    ) -> Result<&'static str, &'static str> {
+        if !self.device_enabled {
+            return Err("disabled");
+        }
+        if !super::sites::valid_site_id(&request.site)
+            || request.host.is_empty()
+            || request.host.len() > 255
+            || request.host.contains(['@', '/', '?', '#', ' ', '\\'])
+            || request.host.parse::<http::uri::Authority>().is_err()
+            || !(1..=128).contains(&request.account_ref.len())
+            || !request
+                .account_ref
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+            || !matches!(
+                request.action.as_str(),
+                "link" | "unlink" | "status" | "revoke_all"
+            )
+            || (request.action != "revoke_all" && !valid_id(&request.device_id))
+            || (request.action == "revoke_all" && !request.device_id.is_empty())
+        {
+            return Err("invalid");
+        }
+        let Some(store) = &self.redis else {
+            return Err("unavailable");
+        };
+        let scope = Scope::new(
+            &request.site,
+            "https",
+            &request.host,
+            &HeaderMap::new(),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+            "0.0.0.0",
+        );
+        let account = hex(hmac::sign(
+            &self.key,
+            format!(
+                "member-device/v1\0{}\0{}",
+                scope.device_scope, request.account_ref
+            )
+            .as_bytes(),
+        )
+        .as_ref());
+        let epoch = format!(
+            "{}:member-epoch:{}:{}",
+            self.prefix, scope.device_scope, account
+        );
+        let placeholder = "0".repeat(64);
+        let device = self.device_key(
+            &scope,
+            if request.device_id.is_empty() {
+                &placeholder
+            } else {
+                &request.device_id
+            },
+        );
+        let generation = random_hex().map_err(|_| "unavailable")?;
+        let outcome = store
+            .device_member_for(
+                context,
+                &device,
+                &epoch,
+                &account,
+                &request.action,
+                &generation,
+            )
+            .await
+            .map_err(|_| "unavailable")?;
+        match outcome.as_str() {
+            "linked" => Ok("linked"),
+            "unlinked" => Ok("unlinked"),
+            "revoked" => Ok("revoked"),
+            "missing" => Err("missing"),
+            "conflict" => Err("conflict"),
+            _ => Err("unavailable"),
+        }
+    }
     pub(super) async fn forget_device(
         &self,
         scope: &Scope,
@@ -96,7 +205,7 @@ impl Challenge {
         )
         .await
         {
-            Ok(Ok(Some(value))) if value == "v1" => Lookup::Known,
+            Ok(Ok(Some(value))) if valid_record(&value) => Lookup::Known,
             Ok(Ok(_)) => Lookup::Unknown,
             _ => {
                 self.device_storage_errors.fetch_add(1, Relaxed);
@@ -166,6 +275,189 @@ impl Challenge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]
+    async fn member_links_are_scoped_atomic_and_revocable() {
+        let endpoint = std::env::var("WAF_TEST_REDIS_URL").unwrap();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let namespace = format!("member-device-test:{}:{stamp}:", std::process::id());
+        let store = redis_state::Store::new(&endpoint, &namespace, Duration::from_secs(2)).unwrap();
+        let replica =
+            redis_state::Store::new(&endpoint, &namespace, Duration::from_secs(2)).unwrap();
+        let config: Config = serde_yaml::from_str(
+            "{enabled: true, device_recognition: true, allow_local_replay_storage: true}",
+        )
+        .unwrap();
+        let secret = format!("device-member-secret-{stamp}-long-enough");
+        let first =
+            Challenge::build(&config, &[], &secret, Some(Storage::Direct(store.clone()))).unwrap();
+        let second =
+            Challenge::build(&config, &[], &secret, Some(Storage::Direct(replica))).unwrap();
+        let headers = HeaderMap::new();
+        let scope = Scope::new(
+            "shop",
+            "https",
+            "example.test",
+            &headers,
+            "192.0.2.1".parse().unwrap(),
+            "192.0.2.1",
+        );
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let cookie = first
+                .device_cookie_after_proof(&scope, &headers, None)
+                .await
+                .unwrap();
+            ids.push(
+                cookie
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .split_once('=')
+                    .unwrap()
+                    .1
+                    .to_owned(),
+            );
+        }
+        let mut request = MemberDeviceRequest {
+            site: "shop".into(),
+            host: "example.test".into(),
+            account_ref: "member-42".into(),
+            device_id: ids[0].clone(),
+            action: "link".into(),
+        };
+        let mut invalid = request.clone();
+        invalid.host = "example.test/path".into();
+        assert_eq!(first.member_device(&invalid, None).await, Err("invalid"));
+        invalid = request.clone();
+        invalid.device_id = "not-a-device".into();
+        assert_eq!(first.member_device(&invalid, None).await, Err("invalid"));
+        invalid = request.clone();
+        invalid.action = "revoke_all".into();
+        assert_eq!(first.member_device(&invalid, None).await, Err("invalid"));
+        assert_eq!(first.member_device(&request, None).await, Ok("linked"));
+        assert_eq!(second.member_device(&request, None).await, Ok("linked"));
+        let mut device_headers = HeaderMap::new();
+        device_headers.insert(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{DEVICE_COOKIE}={}", ids[0])).unwrap(),
+        );
+        assert_eq!(
+            second.lookup_device(&scope, &device_headers, None).await,
+            Lookup::Known
+        );
+        let assessment = second
+            .assess(&scope, None, &second.decision("shop"))
+            .await
+            .unwrap();
+        assert!(
+            !second.can_pass(&scope, &device_headers, &assessment),
+            "member association must never grant clearance"
+        );
+        let stored = store
+            .get(&first.device_key(&scope, &ids[0]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!stored.contains("member-42"));
+        assert!(valid_record(&stored));
+        let account = hex(hmac::sign(
+            &first.key,
+            format!(
+                "member-device/v1\0{}\0{}",
+                scope.device_scope, request.account_ref
+            )
+            .as_bytes(),
+        )
+        .as_ref());
+        let epoch = format!(
+            "{}:member-epoch:{}:{}",
+            first.prefix, scope.device_scope, account
+        );
+        store.delete(&epoch).await.unwrap();
+        request.action = "status".into();
+        assert_eq!(second.member_device(&request, None).await, Ok("unlinked"));
+        request.action = "link".into();
+        assert_eq!(first.member_device(&request, None).await, Ok("linked"));
+        let mut other = request.clone();
+        other.account_ref = "member-99".into();
+        assert_eq!(second.member_device(&other, None).await, Err("conflict"));
+        let mut wrong_site = request.clone();
+        wrong_site.site = "other".into();
+        assert_eq!(
+            second.member_device(&wrong_site, None).await,
+            Err("missing")
+        );
+        request.device_id = ids[1].clone();
+        assert_eq!(second.member_device(&request, None).await, Ok("linked"));
+        request.action = "revoke_all".into();
+        request.device_id.clear();
+        assert_eq!(first.member_device(&request, None).await, Ok("revoked"));
+        assert_eq!(
+            second.lookup_device(&scope, &device_headers, None).await,
+            Lookup::Known
+        );
+        for id in &ids {
+            request.action = "status".into();
+            request.device_id = id.clone();
+            assert_eq!(second.member_device(&request, None).await, Ok("unlinked"));
+        }
+        request.action = "link".into();
+        assert_eq!(first.member_device(&request, None).await, Ok("linked"));
+        request.action = "unlink".into();
+        assert_eq!(second.member_device(&request, None).await, Ok("unlinked"));
+        assert_eq!(
+            store
+                .get(&first.device_key(&scope, &request.device_id))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("v1")
+        );
+        let short_key = first.device_key(&scope, &ids[0]);
+        store
+            .set(&short_key, "v1", Duration::from_millis(300))
+            .await
+            .unwrap();
+        request.device_id = ids[0].clone();
+        request.action = "link".into();
+        assert_eq!(first.member_device(&request, None).await, Ok("linked"));
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert_eq!(
+            store.get(&short_key).await.unwrap(),
+            None,
+            "linking must not extend device lifetime"
+        );
+        let cookie = first
+            .device_cookie_after_proof(&scope, &headers, None)
+            .await
+            .unwrap();
+        let id = cookie
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1
+            .to_owned();
+        let mut race_a = request.clone();
+        race_a.action = "link".into();
+        race_a.device_id = id;
+        let mut race_b = race_a.clone();
+        race_b.account_ref = "competing-member".into();
+        let (a, b) = tokio::join!(
+            first.member_device(&race_a, None),
+            second.member_device(&race_b, None)
+        );
+        assert!(matches!(
+            (a, b),
+            (Ok("linked"), Err("conflict")) | (Err("conflict"), Ok("linked"))
+        ));
+    }
 
     #[test]
     fn rejects_malformed_or_duplicate_cookies() {

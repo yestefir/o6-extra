@@ -78,6 +78,7 @@ pub(super) fn default_routes(provider: &str) -> Vec<Route> {
             ("PUT", "/internal/challenge/sites", "challenge.write"),
             ("PUT", "/internal/maintenance", "maintenance.write"),
             ("POST", "/internal/identity/link", "identity.link"),
+            ("POST", "/internal/identity/device/v1", "identity.link"),
             ("GET", "/metrics", "data.read"),
         ]
         .into_iter()
