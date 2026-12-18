@@ -16,6 +16,50 @@ pub(super) enum Storage {
 }
 
 impl Storage {
+    pub async fn device_score_for(
+        &self,
+        context: Option<&CallContext>,
+        device: &str,
+        operation: &str,
+        epoch: &str,
+        account: &str,
+    ) -> Result<String, StorageError> {
+        match self {
+            Self::Direct(store) => Ok(store
+                .device_score_with_context(device, operation, epoch, account, context)
+                .await?),
+            Self::Module(client) => {
+                #[derive(Deserialize)]
+                struct Reply {
+                    result: String,
+                }
+                let payload =
+                    json!({"key":device,"operation_id":operation,"index":epoch,"value":account});
+                let reply: Reply = match context {
+                    Some(context) => {
+                        client
+                            .call_with_context_timeout(
+                                context,
+                                "redis.device-score",
+                                payload,
+                                Duration::from_millis(500),
+                            )
+                            .await?
+                    }
+                    None => {
+                        client
+                            .call_with_timeout(
+                                "redis.device-score",
+                                payload,
+                                Duration::from_millis(500),
+                            )
+                            .await?
+                    }
+                };
+                Ok(reply.result)
+            }
+        }
+    }
     pub async fn device_member_for(
         &self,
         context: Option<&CallContext>,
@@ -57,39 +101,6 @@ impl Storage {
                     }
                 };
                 Ok(reply.outcome)
-            }
-        }
-    }
-    pub async fn delete_for(
-        &self,
-        context: Option<&CallContext>,
-        key: &str,
-    ) -> Result<(), StorageError> {
-        match self {
-            Self::Direct(store) => match context {
-                Some(context) => Ok(store.delete_with_context(key, context).await?),
-                None => Ok(store.delete(key).await?),
-            },
-            Self::Module(client) => {
-                let request = json!({"key": key});
-                let _: serde_json::Value = match context {
-                    Some(context) => {
-                        client
-                            .call_with_context_timeout(
-                                context,
-                                "redis.delete",
-                                request,
-                                Duration::from_millis(500),
-                            )
-                            .await?
-                    }
-                    None => {
-                        client
-                            .call_with_timeout("redis.delete", request, Duration::from_millis(500))
-                            .await?
-                    }
-                };
-                Ok(())
             }
         }
     }

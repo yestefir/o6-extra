@@ -19,6 +19,19 @@ pub(super) async fn member_device(State(state): State<AdminState>, request: Requ
             "invalid device association request",
         );
     };
+    if input.action == "score" {
+        return match challenge.member_device_score(&input, None).await {
+            Ok(score) => private_json(serde_json::json!({"outcome":"score", "score":score})),
+            Err("invalid") => api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid device association request",
+            ),
+            Err("missing" | "unlinked") => {
+                api_error(StatusCode::NOT_FOUND, "device score not found")
+            }
+            Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "device score unavailable"),
+        };
+    }
     match challenge.member_device(&input, None).await {
         Ok(outcome) => private_json(serde_json::json!({"outcome":outcome})),
         Err("invalid") => api_error(

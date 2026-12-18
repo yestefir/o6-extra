@@ -143,6 +143,8 @@ impl Challenge {
             "measurement_errors_total": self.measurement_errors.load(Relaxed),
             "device_issued_total": self.device_issued.load(Relaxed),
             "device_recognition_enabled": self.device_enabled,
+            "device_score_observation_enabled": self.device_score_enabled,
+            "device_score_errors_total": self.device_score_errors.load(Relaxed),
             "device_recognized_total": self.device_recognized.load(Relaxed),
             "device_storage_errors_total": self.device_storage_errors.load(Relaxed),
             "rejected_total": &*rejected, "replay_entries": self.local.lock().expect("challenge state").used.len(),

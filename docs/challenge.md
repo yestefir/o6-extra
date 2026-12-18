@@ -318,3 +318,30 @@ The page is a [Liquid template](page-templates.md). It must print `{{ waf.token 
 256 KiB when rendered; `{{ waf.ray }}`, `{{ waf.risk }}`, `site` and `vars` are
 optional. The built-in scripts expect the element ids of the built-in
 `index.html`.
+
+
+## Device score observation
+
+Enable `challenge.device_recognition: true` and shared Redis, then set
+`challenge.device_score_observation: true` (or the same top-level setting in
+the standalone challenge module). It defaults to false. The model is version 1
+and applies only to a previously verified, scoped device. Its starting score is
+20; a successful challenge proof adds 10 once per UTC day, and a successful
+signed member-device `link` assertion adds 15 once per UTC day, capped at 100.
+The Redis server supplies the clock and applies updates atomically across
+replicas. Retried or concurrent events on the same UTC day cannot earn extra
+points. Applications must send `link` only after an actual authenticated login;
+a link assertion is not independent evidence that login occurred.
+
+This initial model measures positive evidence only. It does not incorporate
+failed challenges, WAF blocks, inactivity decay, or a calibrated fraud
+probability. Scores are not comparable to an established risk threshold and
+must not influence clearance or any enforcement decision. The signed
+[member-device API](api/management-api.md#member-device-association) exposes
+the current score and up to 16 recent changes for a currently linked account.
+Scores are scoped by site and HTTPS host, expire no later than their device, and
+are atomically removed when the browser forgets its device. Storage failures
+do not stop challenge verification; `device_score_errors_total` in challenge
+status reports recording failures and `device_score_observation_enabled`
+reports whether collection is enabled. Existing devices receive a score on their
+next successful proof or link event; they are not backfilled.

@@ -891,7 +891,7 @@ paths:
                 host: { type: string }
                 account_ref: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,128}$", description: Site-scoped pseudonymous member reference }
                 device_id: { type: string, pattern: "^[0-9a-f]{64}$", description: Required except for revoke_all }
-                action: { type: string, enum: [link, status, unlink, revoke_all] }
+                action: { type: string, enum: [link, status, unlink, revoke_all, score] }
       responses:
         "200":
           description: Association outcome
@@ -901,7 +901,8 @@ paths:
                 type: object
                 required: [outcome]
                 properties:
-                  outcome: { type: string, enum: [linked, unlinked, revoked] }
+                  outcome: { type: string, enum: [linked, unlinked, revoked, score] }
+                  score: { type: object, description: Observational score and recent reasons; present for score action }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Device does not exist or has expired }

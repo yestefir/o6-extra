@@ -206,7 +206,7 @@ where
     }
 }
 
-const OPERATIONS: [&str; 14] = [
+const OPERATIONS: [&str; 15] = [
     "redis.get",
     "redis.set",
     "redis.delete",
@@ -217,6 +217,7 @@ const OPERATIONS: [&str; 14] = [
     "redis.indexed-values",
     "redis.registry-page",
     "redis.device-member",
+    "redis.device-score",
     "redis.adaptive.observe",
     "redis.adaptive.snapshot",
     "redis.adaptive.evaluate",
@@ -370,6 +371,19 @@ async fn dispatch(
                 .map_err(|error| status_with_context(error, &context))?;
             Ok(json!({"sites":sites}))
         }
+        "redis.device-score" => {
+            let result = store
+                .device_score_with_context(
+                    key,
+                    &request.operation_id,
+                    &request.index,
+                    &request.value,
+                    Some(&context),
+                )
+                .await
+                .map_err(|error| status_with_context(error, &context))?;
+            Ok(json!({"result":result}))
+        }
         "redis.device-member" => {
             let outcome = store
                 .device_member_with_context(
@@ -454,6 +468,54 @@ async fn dispatch(
 #[cfg(test)]
 mod member_tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]
+    async fn score_operation_is_available_through_module_dispatch() {
+        let endpoint = std::env::var("WAF_TEST_REDIS_URL").unwrap();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let store = Store::new(
+            &endpoint,
+            &format!("score-rpc-test:{stamp}:"),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        store
+            .set("device", "v1", Duration::from_secs(30))
+            .await
+            .unwrap();
+        for operation in ["proof", "proof", "link"] {
+            let payload =
+                serde_json::value::to_raw_value(&json!({"key":"device", "operation_id":operation}))
+                    .unwrap();
+            let result = dispatch(
+                store.clone(),
+                "redis.device-score",
+                payload,
+                CallContext::with_timeout(Duration::from_secs(2)),
+            )
+            .await
+            .unwrap();
+            let score: Value = serde_json::from_str(result["result"].as_str().unwrap()).unwrap();
+            assert_eq!(score["score"], if operation == "link" { 45 } else { 30 });
+        }
+        let payload =
+            serde_json::value::to_raw_value(&json!({"key":"device", "operation_id":"forget"}))
+                .unwrap();
+        let result = dispatch(
+            store.clone(),
+            "redis.device-score",
+            payload,
+            CallContext::with_timeout(Duration::from_secs(2)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["result"], "forgotten");
+        assert!(store.get("device:score").await.unwrap().is_none());
+    }
 
     #[tokio::test]
     #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]

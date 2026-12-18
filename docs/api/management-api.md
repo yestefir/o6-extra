@@ -876,6 +876,15 @@ for that account within the given site and host. Responses contain `outcome`:
 expired devices return `404`. Invalid input returns `400`; unavailable or
 disabled device recognition returns `503`.
 
+When `challenge.device_score_observation` is enabled, the same signed endpoint
+accepts `action: "score"` with the same site, host, account and device ID.
+It returns `{"outcome":"score","score":{"version":1,"score":45,"history":[...]}}`
+only while the device is linked to that account and the account generation is
+current. A missing score, expired device or revoked link returns 404. A disabled
+score feature or storage failure returns 503. Score and event history contain
+no raw device ID or account reference. The score is observational and must not be
+used to grant clearance, block requests or make account decisions.
+
 Associations do not extend device expiry, grant clearance, change challenge
 policy or revoke the application session. After bulk revocation a new verified
 login may explicitly link a device again. On logout the application may unlink

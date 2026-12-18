@@ -3,6 +3,7 @@ pages_dir: ''
 secret: ''
 difficulty: 15
 device_recognition: false
+device_score_observation: false
 ttl_seconds: 86400
 adaptive: false
 trust_seconds: 1800

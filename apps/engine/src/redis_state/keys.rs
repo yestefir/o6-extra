@@ -1,6 +1,80 @@
 use super::*;
 
 impl Store {
+    /// Device scores are observational only. Use Redis time and one atomic script
+    /// so replicas and retries cannot award the same daily signal twice.
+    pub async fn device_score_with_context(
+        &self,
+        device: &str,
+        operation: &str,
+        epoch: &str,
+        account: &str,
+        context: Option<&CallContext>,
+    ) -> Result<String, Error> {
+        if !matches!(operation, "proof" | "link" | "read" | "forget") {
+            return Err(Error::Invalid("invalid device score operation"));
+        }
+        let device = self.key(device)?;
+        let score = format!("{}:score", device);
+        let epoch = if operation == "read" {
+            self.key(epoch)?
+        } else {
+            device.clone()
+        };
+        let script = Script::new(
+            r#"
+            local op = ARGV[1]
+            if op == 'forget' then
+                redis.call('DEL', KEYS[1], KEYS[2]); return 'forgotten'
+            end
+            local device = redis.call('GET', KEYS[1])
+            local ttl = redis.call('PTTL', KEYS[1])
+            if not device or ttl <= 0 then return 'missing' end
+            if op == 'read' then
+                local owner, generation = string.match(device, '^m1:([0-9a-f]+):([0-9a-f]+)$')
+                if owner ~= ARGV[2] or not generation or redis.call('GET', KEYS[3]) ~= generation then
+                    return 'unlinked'
+                end
+                return redis.call('GET', KEYS[2]) or 'missing'
+            end
+            if device ~= 'v1' and not string.match(device, '^m1:[0-9a-f]+:[0-9a-f]+$') then
+                return redis.error_reply('invalid device record')
+            end
+            local raw = redis.call('GET', KEYS[2])
+            local state
+            if raw then
+                local ok, value = pcall(cjson.decode, raw)
+                if not ok or type(value) ~= 'table' or value.version ~= 1 or type(value.score) ~= 'number' or type(value.history) ~= 'table' then
+                    return redis.error_reply('invalid score record')
+                end
+                state = value
+            else
+                state = {version=1, score=20, history={{reason='initial', delta=20, score=20}}}
+            end
+            local now = tonumber(redis.call('TIME')[1])
+            local day = math.floor(now / 86400)
+            local field = op .. '_day'
+            if state[field] ~= day then
+                local amount = op == 'proof' and 10 or 15
+                local previous = state.score
+                state.score = math.min(100, math.max(0, previous + amount))
+                state[field] = day
+                table.insert(state.history, {reason=op, delta=state.score-previous, score=state.score, at=now})
+                if #state.history > 16 then table.remove(state.history, 1) end
+            end
+            local result = cjson.encode(state)
+            redis.call('SET', KEYS[2], result, 'PX', ttl)
+            return result
+        "#,
+        );
+        let mut call = script.prepare_invoke();
+        call.key(device)
+            .key(score)
+            .key(epoch)
+            .arg(operation)
+            .arg(account);
+        self.invoke_with_context(&call, context).await
+    }
     /// Atomically associate a device with a pseudonymous account without
     /// extending the device's lifetime; account epochs support bulk revocation.
     pub async fn device_member_with_context(

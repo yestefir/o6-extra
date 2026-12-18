@@ -135,6 +135,9 @@ impl Challenge {
             )
             .await
             .map_err(|_| "unavailable")?;
+        if outcome == "linked" && request.action == "link" {
+            self.record_device_score(&device, "link", context).await;
+        }
         match outcome.as_str() {
             "linked" => Ok("linked"),
             "unlinked" => Ok("unlinked"),
@@ -144,6 +147,74 @@ impl Challenge {
             _ => Err("unavailable"),
         }
     }
+    async fn record_device_score(&self, device: &str, event: &str, context: Option<&CallContext>) {
+        if !self.device_score_enabled {
+            return;
+        }
+        let Some(store) = &self.redis else {
+            return;
+        };
+        if !matches!(tokio::time::timeout(LOOKUP_TIMEOUT,
+            store.device_score_for(context, device, event, "", "")).await, Ok(Ok(result)) if result.starts_with('{'))
+        {
+            self.device_score_errors.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// Score reads are authorized against the current account epoch atomically.
+    pub(crate) async fn member_device_score(
+        &self,
+        request: &MemberDeviceRequest,
+        context: Option<&CallContext>,
+    ) -> Result<serde_json::Value, &'static str> {
+        if !self.device_score_enabled {
+            return Err("disabled");
+        }
+        let mut status = request.clone();
+        status.action = "status".into();
+        self.member_device(&status, context).await?;
+        let scope = Scope::new(
+            &request.site,
+            "https",
+            &request.host,
+            &HeaderMap::new(),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+            "0.0.0.0",
+        );
+        let account = hex(hmac::sign(
+            &self.key,
+            format!(
+                "member-device/v1\0{}\0{}",
+                scope.device_scope, request.account_ref
+            )
+            .as_bytes(),
+        )
+        .as_ref());
+        let epoch = format!(
+            "{}:member-epoch:{}:{}",
+            self.prefix, scope.device_scope, account
+        );
+        let store = self.redis.as_ref().ok_or("unavailable")?;
+        let result = tokio::time::timeout(
+            LOOKUP_TIMEOUT,
+            store.device_score_for(
+                context,
+                &self.device_key(&scope, &request.device_id),
+                "read",
+                &epoch,
+                &account,
+            ),
+        )
+        .await
+        .map_err(|_| "unavailable")?
+        .map_err(|_| "unavailable")?;
+        match result.as_str() {
+            "unlinked" => Err("unlinked"),
+            "missing" => Err("missing"),
+            _ => serde_json::from_str(&result).map_err(|_| "unavailable"),
+        }
+    }
+
     pub(super) async fn forget_device(
         &self,
         scope: &Scope,
@@ -162,10 +233,10 @@ impl Challenge {
             if !matches!(
                 tokio::time::timeout(
                     LOOKUP_TIMEOUT,
-                    store.delete_for(context, &self.device_key(scope, id))
+                    store.device_score_for(context, &self.device_key(scope, id), "forget", "", "")
                 )
                 .await,
-                Ok(Ok(()))
+                Ok(Ok(_))
             ) {
                 self.device_storage_errors.fetch_add(1, Relaxed);
                 return Err(());
@@ -239,7 +310,14 @@ impl Challenge {
         }
         let store = self.redis.as_ref()?;
         match self.lookup_device(scope, headers, context).await {
-            Lookup::Known | Lookup::Unavailable => return None,
+            Lookup::Known => {
+                if let Some(id) = cookie_value(headers) {
+                    self.record_device_score(&self.device_key(scope, id), "proof", context)
+                        .await;
+                }
+                return None;
+            }
+            Lookup::Unavailable => return None,
             Lookup::Unknown => {}
         }
         let mut random = [0u8; 32];
@@ -259,6 +337,8 @@ impl Challenge {
         match created {
             Ok(Ok(true)) => {
                 self.device_issued.fetch_add(1, Relaxed);
+                self.record_device_score(&self.device_key(scope, &id), "proof", context)
+                    .await;
                 Some(format!(
                     "{DEVICE_COOKIE}={id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
                     DEVICE_TTL.as_secs()
@@ -275,6 +355,118 @@ impl Challenge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]
+    async fn device_score_is_observational_scoped_atomic_and_deleted() {
+        let endpoint = std::env::var("WAF_TEST_REDIS_URL").unwrap();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let store = redis_state::Store::new(
+            &endpoint,
+            &format!("score-test:{stamp}:"),
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        let config: Config = serde_yaml::from_str("{enabled: true, device_recognition: true, device_score_observation: true, allow_local_replay_storage: true}").unwrap();
+        let secret = format!("device-score-secret-{stamp}-long-enough");
+        let a =
+            Challenge::build(&config, &[], &secret, Some(Storage::Direct(store.clone()))).unwrap();
+        let b =
+            Challenge::build(&config, &[], &secret, Some(Storage::Direct(store.clone()))).unwrap();
+        let empty = HeaderMap::new();
+        let scope = Scope::new(
+            "shop",
+            "https",
+            "example.test",
+            &empty,
+            "192.0.2.1".parse().unwrap(),
+            "192.0.2.1",
+        );
+        let cookie = a
+            .device_cookie_after_proof(&scope, &empty, None)
+            .await
+            .unwrap();
+        let pair = cookie.split(';').next().unwrap();
+        let id = pair.split_once('=').unwrap().1;
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, HeaderValue::from_str(pair).unwrap());
+        let new_ip = Scope::new(
+            "shop",
+            "https",
+            "example.test",
+            &headers,
+            "198.51.100.2".parse().unwrap(),
+            "198.51.100.2",
+        );
+        assert_eq!(
+            b.lookup_device(&new_ip, &headers, None).await,
+            Lookup::Known
+        );
+        let (one, two) = tokio::join!(
+            a.device_cookie_after_proof(&scope, &headers, None),
+            b.device_cookie_after_proof(&new_ip, &headers, None)
+        );
+        assert!(one.is_none() && two.is_none());
+        let mut request = MemberDeviceRequest {
+            site: "shop".into(),
+            host: "example.test".into(),
+            account_ref: "member-42".into(),
+            device_id: id.into(),
+            action: "link".into(),
+        };
+        let (one, two) = tokio::join!(
+            a.member_device(&request, None),
+            b.member_device(&request, None)
+        );
+        assert_eq!(one, Ok("linked"));
+        assert_eq!(two, Ok("linked"));
+        request.action = "score".into();
+        let score = a.member_device_score(&request, None).await.unwrap();
+        assert_eq!(score["score"], 45);
+        assert_eq!(score["history"].as_array().unwrap().len(), 3);
+        assert!(!score.to_string().contains(id));
+        let assessment = b.assess(&scope, None, &b.decision("shop")).await.unwrap();
+        assert!(!b.can_pass(&scope, &headers, &assessment));
+        let mut other = request.clone();
+        other.account_ref = "other".into();
+        assert_eq!(a.member_device_score(&other, None).await, Err("unlinked"));
+        let mut other_site = request.clone();
+        other_site.site = "other".into();
+        assert_eq!(
+            a.member_device_score(&other_site, None).await,
+            Err("missing")
+        );
+        request.action = "revoke_all".into();
+        request.device_id.clear();
+        assert_eq!(a.member_device(&request, None).await, Ok("revoked"));
+        request.action = "score".into();
+        request.device_id = id.into();
+        assert_eq!(a.member_device_score(&request, None).await, Err("unlinked"));
+        let key = a.device_key(&scope, id);
+        assert!(store.get(&format!("{key}:score")).await.unwrap().is_some());
+        a.forget_device(&scope, &headers, None).await.unwrap();
+        assert!(store.get(&key).await.unwrap().is_none());
+        assert!(store.get(&format!("{key}:score")).await.unwrap().is_none());
+        a.record_device_score(&key, "proof", None).await;
+        assert!(store.get(&format!("{key}:score")).await.unwrap().is_none());
+        let short = format!("{key}-short");
+        store
+            .set(&short, "v1", Duration::from_millis(250))
+            .await
+            .unwrap();
+        a.record_device_score(&short, "proof", None).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            store
+                .get(&format!("{short}:score"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     #[ignore = "requires a writable Redis endpoint in WAF_TEST_REDIS_URL"]

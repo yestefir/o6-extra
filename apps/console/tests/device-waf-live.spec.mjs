@@ -9,6 +9,7 @@ const redisPort = process.env.WAF_E2E_REDIS_PORT
 const adminUrl = process.env.WAF_E2E_ADMIN_URL
 const adminKey = process.env.WAF_E2E_ADMIN_KEY
 const adminSecret = process.env.WAF_E2E_ADMIN_SECRET
+const scoreEnabled = process.env.WAF_E2E_DEVICE_SCORE === 'true'
 test.skip(!url || !secret || !redisPort, 'Requires the local HTTPS device-recognition WAF and Redis test setup')
 
 async function redisGet(key) {
@@ -88,10 +89,19 @@ test('HTTPS WAF retains a device across an IP change and revokes it', async () =
       expect((await memberRequest(input, false)).status).toBe(401)
       expect(await memberRequest(input)).toEqual({ status: 200, body: { outcome: 'linked' } })
       expect(await memberRequest({ ...input, action: 'status' })).toEqual({ status: 200, body: { outcome: 'linked' } })
+      if (scoreEnabled) {
+        const result = await memberRequest({ ...input, action: 'score' })
+        expect(result.status).toBe(200)
+        expect(result.body.outcome).toBe('score')
+        expect(result.body.score.score).toBe(45)
+        expect(result.body.score.history.map(event => event.reason)).toEqual(['initial', 'proof', 'link'])
+        expect((await memberRequest({ ...input, account_ref: 'other-member', action: 'score' })).status).toBe(404)
+      }
       expect((await memberRequest({ ...input, account_ref: 'other-member' })).status).toBe(409)
       expect((await memberRequest({ ...input, host: 'wrong.example' })).status).toBe(404)
       expect(await memberRequest({ site: input.site, host: input.host, account_ref: input.account_ref, action: 'revoke_all' })).toEqual({ status: 200, body: { outcome: 'revoked' } })
       expect(await memberRequest({ ...input, action: 'status' })).toEqual({ status: 200, body: { outcome: 'unlinked' } })
+      if (scoreEnabled) expect((await memberRequest({ ...input, action: 'score' })).status).toBe(404)
       expect(await memberRequest(input)).toEqual({ status: 200, body: { outcome: 'linked' } })
     }
     await context.setExtraHTTPHeaders({ 'sec-ch-ua': hints, 'x-forwarded-for': '198.51.100.20' })
@@ -108,6 +118,7 @@ test('HTTPS WAF retains a device across an IP change and revokes it', async () =
     expect(await page.evaluate(async () => (await fetch('/__waf/challenge', { method: 'POST', headers: { 'X-WAF-Device': 'forget' } })).status)).toBe(204)
     expect((await context.cookies()).some(cookie => cookie.name === '__Host-waf_device')).toBe(false)
     expect(await redisGet(key)).toBeNull()
+    if (scoreEnabled) expect(await redisGet(`${key}:score`)).toBeNull()
     if (memberInput) expect((await memberRequest({ ...memberInput, action: 'status' })).status).toBe(404)
   } finally {
     await context.close()

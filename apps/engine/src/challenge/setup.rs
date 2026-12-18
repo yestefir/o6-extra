@@ -36,6 +36,9 @@ impl Challenge {
         if redis.is_none() && !config.allow_local_replay_storage {
             return Err("challenge requires shared Redis replay storage; set allow_local_replay_storage: true only for a single process".into());
         }
+        if config.device_score_observation && !config.device_recognition {
+            return Err("device score observation requires device recognition".into());
+        }
         if config.device_recognition && redis.is_none() {
             return Err("device recognition requires shared Redis storage".into());
         }
@@ -172,6 +175,8 @@ impl Challenge {
             device_recognized: AtomicU64::new(0),
             device_storage_errors: AtomicU64::new(0),
             device_enabled: config.device_recognition,
+            device_score_enabled: config.device_score_observation,
+            device_score_errors: AtomicU64::new(0),
             measurement_cache: Mutex::default(),
             measurement_refreshing: AtomicBool::new(false),
             solve_sum_ns: AtomicU64::new(0),

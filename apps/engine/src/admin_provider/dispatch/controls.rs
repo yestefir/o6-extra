@@ -33,12 +33,12 @@ pub(super) async fn member_device(call: Call) -> Result<Response, Status> {
         Some("invalid") => {
             make_response(400, json!({"error":"invalid device association request"}))
         }
-        Some("missing") => make_response(404, json!({"error":"device not found"})),
+        Some("missing" | "unlinked") => make_response(404, json!({"error":"device not found"})),
         Some("conflict") => make_response(409, json!({"error":"device already associated"})),
         Some(_) => make_response(503, json!({"error":"device association unavailable"})),
         None if matches!(
             result["outcome"].as_str(),
-            Some("linked" | "unlinked" | "revoked")
+            Some("linked" | "unlinked" | "revoked" | "score")
         ) =>
         {
             make_response(200, result)
