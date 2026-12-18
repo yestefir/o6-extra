@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: o6-extra WAF Management API
-  version: 0.1.0-alpha.15
+  version: 0.1.0-alpha.17
   description: |
     Management API of o6-extra WAF, served on `data_api.listen`.
 
