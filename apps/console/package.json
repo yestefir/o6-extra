@@ -18,5 +18,13 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"
+  },
+  "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "^8.1.10"
+    },
+    "readdir-glob": {
+      "minimatch": "^11.0.18"
+    }
   }
 }
