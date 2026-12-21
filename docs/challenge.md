@@ -91,6 +91,8 @@ instead of a page.
 
 The proxy only sends HTML for a GET accepting `text/html`. When present,
 `Sec-Fetch-Mode` and `Sec-Fetch-Dest` must indicate a document navigation.
+An explicit `navigate` mode also accepts destination `empty`, which browsers
+may send when a service worker forwards a navigation with `fetch(request)`.
 Background requests such as Next.js RSC, Nuxt payloads, prefetches, range
 reads and API calls without HTML acceptance get `403` JSON with
 `reason: "challenge_required"` and the same challenge headers when they

@@ -101,6 +101,9 @@ def check(port, origin):
                   "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
     status, fields, body = request("/", navigation)
     assert status == 503 and fields.get_content_type() == "text/html", (status, fields)
+    forwarded_navigation = {**navigation, "Sec-Fetch-Dest": "empty"}
+    status, fields, body = request("/", forwarded_navigation)
+    assert status == 503 and fields.get_content_type() == "text/html", (status, fields)
     assert not origin.seen, origin.seen
     proof = solve(body.decode(), 4)
     status, fields, body = request("/__waf/challenge", {"Content-Type": "application/json"}, proof)

@@ -20,17 +20,23 @@ fn wants_page(method: &Method, headers: &HeaderMap) -> bool {
     {
         return false;
     }
-    for (name, expected) in [
-        ("sec-fetch-mode", "navigate"),
-        ("sec-fetch-dest", "document"),
-    ] {
-        if headers
-            .get_all(name)
-            .iter()
-            .any(|v| !v.as_bytes().eq_ignore_ascii_case(expected.as_bytes()))
-        {
-            return false;
-        }
+    let modes = headers.get_all("sec-fetch-mode");
+    if modes
+        .iter()
+        .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"navigate"))
+    {
+        return false;
+    }
+    let navigation = modes
+        .iter()
+        .any(|v| v.as_bytes().eq_ignore_ascii_case(b"navigate"));
+    // A service worker forwarding fetch(event.request) may send dest=empty for
+    // an actual navigation. Require an explicit navigation mode in that case.
+    if headers.get_all("sec-fetch-dest").iter().any(|v| {
+        !v.as_bytes().eq_ignore_ascii_case(b"document")
+            && !(navigation && v.as_bytes().eq_ignore_ascii_case(b"empty"))
+    }) {
+        return false;
     }
     let mut html = false;
     for value in headers.get_all(header::ACCEPT) {
@@ -77,6 +83,10 @@ fn only_document_requests_get_html() {
     );
     assert!(wants_page(&Method::GET, &headers));
     assert!(!wants_page(&Method::POST, &headers));
+    let mut forwarded_navigation = headers.clone();
+    forwarded_navigation.insert("sec-fetch-mode", HeaderValue::from_static("navigate"));
+    forwarded_navigation.insert("sec-fetch-dest", HeaderValue::from_static("empty"));
+    assert!(wants_page(&Method::GET, &forwarded_navigation));
     for (name, value) in [
         ("sec-fetch-mode", "cors"),
         ("sec-fetch-dest", "empty"),
