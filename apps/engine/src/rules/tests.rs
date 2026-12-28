@@ -1003,3 +1003,31 @@ patterns:
     assert!(!rules.has_request_body_rules(&scope));
     assert!(!rules.has_response_rules(500, &scope));
 }
+
+#[test]
+fn forum_topic_exclusion_only_skips_its_stack_trace_rule() {
+    let rules = default_rule_set();
+    let exclusions: Vec<Exclusion> = serde_yaml::from_str(
+        r#"- path: '^/forum/sizin-sorunlariniz/sorunum-var/itemsadder-surum-uyumsuzluk-hatasi\.99$'
+  rules: [leak-stack-trace]
+"#,
+    )
+    .unwrap();
+    let categories = HashMap::new();
+    let path = "/forum/sizin-sorunlariniz/sorunum-var/itemsadder-surum-uyumsuzluk-hatasi.99";
+    let topic = Scope::new(&categories, &exclusions, &Method::GET, path);
+    let other = Scope::new(&categories, &exclusions, &Method::GET, "/forum/another");
+    let stack = b"at com.example.Plugin.run(Plugin.java:49)";
+    assert!(rules.response_body(200, stack, &topic).is_none());
+    assert_eq!(
+        rules.response_body(200, stack, &other).unwrap().name,
+        "leak-stack-trace"
+    );
+    assert_eq!(
+        rules
+            .response_body(200, b"AWS_SECRET_ACCESS_KEY=abcdefgh12345678", &topic)
+            .unwrap()
+            .name,
+        "leak-dotenv"
+    );
+}

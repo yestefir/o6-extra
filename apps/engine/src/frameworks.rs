@@ -12,7 +12,8 @@
 //!
 //! A framework playbook then runs on a site unless the framework is absent
 //! there or the site's version is outside the advisory the playbook answers.
-//! What is not known is never a reason to leave a playbook out.
+//! A detected Next.js site does not run WordPress playbooks. Otherwise unknown
+//! frameworks retain their protections.
 
 use std::{
     cmp::Ordering,
@@ -500,11 +501,22 @@ pub struct View {
 }
 
 impl View {
+    fn detected(&self, name: &str) -> bool {
+        self.catalog.framework(name).is_some_and(|framework| {
+            self.learned
+                .get(name)
+                .is_some_and(|state| !state.absent && state.hits.len() >= framework.threshold)
+        })
+    }
+
     /// Whether the site should run `playbook`.
     pub fn allows(&self, playbook: &Playbook) -> bool {
         let Some(name) = playbook.framework.as_deref() else {
             return true;
         };
+        if name == "wordpress" && self.detected("nextjs") {
+            return false;
+        }
         let Some(learned) = self.learned.get(name) else {
             return true;
         };
