@@ -98,3 +98,8 @@ authenticate API calls.
 Trust is refused when there is an active ban or a recent block. A valid link
 exempts the address from the browser challenge until it expires, unless a new risk
 signal appears; WAF rules and shielded path checks still apply.
+
+For observation-only member and browser association, use the separate
+[`POST /internal/identity/device/v1`](management-api.md#member-device-association)
+endpoint after the application authenticates the user. It uses the device cookie
+from that authenticated request and never grants an IP or challenge exemption.

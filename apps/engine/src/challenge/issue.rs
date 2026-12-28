@@ -20,17 +20,23 @@ fn wants_page(method: &Method, headers: &HeaderMap) -> bool {
     {
         return false;
     }
-    for (name, expected) in [
-        ("sec-fetch-mode", "navigate"),
-        ("sec-fetch-dest", "document"),
-    ] {
-        if headers
-            .get_all(name)
-            .iter()
-            .any(|v| !v.as_bytes().eq_ignore_ascii_case(expected.as_bytes()))
-        {
-            return false;
-        }
+    let modes = headers.get_all("sec-fetch-mode");
+    if modes
+        .iter()
+        .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"navigate"))
+    {
+        return false;
+    }
+    let navigation = modes
+        .iter()
+        .any(|v| v.as_bytes().eq_ignore_ascii_case(b"navigate"));
+    // A service worker forwarding fetch(event.request) may send dest=empty for
+    // an actual navigation. Require an explicit navigation mode in that case.
+    if headers.get_all("sec-fetch-dest").iter().any(|v| {
+        !v.as_bytes().eq_ignore_ascii_case(b"document")
+            && !(navigation && v.as_bytes().eq_ignore_ascii_case(b"empty"))
+    }) {
+        return false;
     }
     let mut html = false;
     for value in headers.get_all(header::ACCEPT) {
@@ -77,6 +83,10 @@ fn only_document_requests_get_html() {
     );
     assert!(wants_page(&Method::GET, &headers));
     assert!(!wants_page(&Method::POST, &headers));
+    let mut forwarded_navigation = headers.clone();
+    forwarded_navigation.insert("sec-fetch-mode", HeaderValue::from_static("navigate"));
+    forwarded_navigation.insert("sec-fetch-dest", HeaderValue::from_static("empty"));
+    assert!(wants_page(&Method::GET, &forwarded_navigation));
     for (name, value) in [
         ("sec-fetch-mode", "cors"),
         ("sec-fetch-dest", "empty"),
@@ -94,7 +104,7 @@ fn only_document_requests_get_html() {
 }
 
 impl Challenge {
-    pub fn required_response(
+    pub async fn required_response(
         &self,
         method: &Method,
         uri: &http::Uri,
@@ -102,6 +112,7 @@ impl Challenge {
         scope: &Scope,
         ray: &str,
         assessment: &Assessment,
+        context: Option<&CallContext>,
     ) -> Response<Body> {
         // An intermediary may strip the RSC header but retain Next's cache key.
         let rsc = uri.query().is_some_and(|query| {
@@ -110,7 +121,7 @@ impl Challenge {
                 .any(|field| field.split('=').next() == Some("_rsc"))
         });
         if !rsc && wants_page(method, headers) {
-            return self.page(scope, ray, assessment);
+            return self.page(scope, ray, assessment, context).await;
         }
         (
             StatusCode::FORBIDDEN,
@@ -136,12 +147,56 @@ impl Challenge {
             "enabled": true, "pages_issued_total": self.pages.load(Relaxed),
             "verification_attempts_total": self.attempts.load(Relaxed), "verified_total": verified,
             "storage_errors_total": self.storage_errors.load(Relaxed),
+            "decisions_total": &*self.decisions.lock().expect("challenge decisions"),
+            "site_stats": &*self.site_stats.lock().expect("challenge site stats"),
+            "site_stats_dropped_total": self.site_stats_dropped.load(Relaxed),
+            "measurement_errors_total": self.measurement_errors.load(Relaxed),
+            "device_issued_total": self.device_issued.load(Relaxed),
+            "device_recognition_enabled": self.device_enabled,
+            "device_score_observation_enabled": self.device_score_enabled,
+            "device_score_errors_total": self.device_score_errors.load(Relaxed),
+            "device_recognized_total": self.device_recognized.load(Relaxed),
+            "device_storage_errors_total": self.device_storage_errors.load(Relaxed),
             "rejected_total": &*rejected, "replay_entries": self.local.lock().expect("challenge state").used.len(),
             "replay_capacity": self.max_entries, "solve_duration_count": verified,
             "solve_duration_sum_seconds": self.solve_sum_ns.load(Relaxed) as f64 / 1_000_000_000.0,
             "solve_duration_buckets": BUCKETS.iter().zip(&self.solve_buckets).map(|(upper, count)|
                 serde_json::json!({"le": *upper as f64 / 1000.0, "count": count.load(Relaxed)})).collect::<Vec<_>>(),
         })
+    }
+
+    /// Records only fixed decision labels; never include request data in counters.
+    pub(crate) fn record_decision(&self, site: &str, reason: &'static str) {
+        *self
+            .decisions
+            .lock()
+            .expect("challenge decisions")
+            .entry(reason)
+            .or_default() += 1;
+        self.with_site_stats(site, |stats| {
+            *stats.decisions.entry(reason).or_default() += 1
+        });
+        tracing::debug!(site, reason, "challenge decision");
+    }
+
+    pub(super) fn with_site_stats(&self, site: &str, update: impl FnOnce(&mut SiteStats)) {
+        // Ignore invalid names, while tracking every valid site seen by this process.
+        if site.is_empty() || site.len() > 128 {
+            self.site_stats_dropped.fetch_add(1, Relaxed);
+            return;
+        }
+        let mut sites = self.site_stats.lock().expect("challenge site stats");
+        update(sites.entry(site.to_owned()).or_default());
+    }
+
+    pub(crate) fn log_assessment(&self, site: &str, assessment: &Assessment) {
+        tracing::debug!(
+            site,
+            risk = assessment.level.label(),
+            mode = assessment.mode.label(),
+            difficulty = assessment.difficulty,
+            "challenge assessment"
+        );
     }
 
     pub(super) fn record_rejection(&self, reason: &str) {
@@ -163,7 +218,13 @@ impl Challenge {
             .unwrap_or(&self.template)
     }
 
-    pub(super) fn page(&self, scope: &Scope, ray: &str, assessment: &Assessment) -> Response<Body> {
+    pub(super) async fn page(
+        &self,
+        scope: &Scope,
+        ray: &str,
+        assessment: &Assessment,
+        context: Option<&CallContext>,
+    ) -> Response<Body> {
         let Ok(target) = random_hex() else {
             self.record_rejection("entropy");
             return reject(
@@ -175,12 +236,10 @@ impl Challenge {
         let mode = assessment.mode.label();
         let difficulty = assessment.difficulty;
         let level = assessment.level.label();
+        let issued_ms = now_ms();
         let token = self.sign(&format!(
             "challenge2|{}|{}|{}|{mode}|{target}|{}",
-            now_ms(),
-            scope.raw_ip,
-            difficulty,
-            scope.fingerprint
+            issued_ms, scope.raw_ip, difficulty, scope.fingerprint
         ));
         let hosts = self
             .site_hosts
@@ -208,7 +267,20 @@ impl Challenge {
                 );
             }
         };
+        let _ = self
+            .track_best_effort(
+                &scope.site,
+                &token,
+                session_measurement::Event::Created {
+                    issued_ms,
+                    deadline_ms: issued_ms + FRESH_MS + SKEW_MS,
+                },
+                context,
+            )
+            .await;
         self.pages.fetch_add(1, Relaxed);
+        self.with_site_stats(&scope.site, |stats| stats.pages += 1);
+        tracing::debug!(site = %scope.site, risk = level, mode, difficulty, "challenge page issued");
         (
             StatusCode::SERVICE_UNAVAILABLE,
             [

@@ -110,8 +110,18 @@
   if (MODE === "interactive" && humanCheck) humanCheck.hidden = false;
 
   var hasFailed = false;
+  var completed = false;
+  window.addEventListener("pagehide", function (event) {
+    if (completed || (event && event.persisted)) return;
+    try {
+      fetch("/__waf/challenge", { method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", "X-WAF-Measurement": "exit" },
+        body: JSON.stringify({ token: TOKEN }) }).catch(function () {});
+    } catch (_) {}
+  });
 
   function succeed() {
+    completed = true;
     var box = RT.el("human-check-box");
     if (box) box.className = "check-box checked";
     var label = RT.el("human-check-label");

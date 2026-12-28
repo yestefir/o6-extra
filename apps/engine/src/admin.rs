@@ -166,6 +166,7 @@ pub fn router(cfg: &Config, services: Services) -> Router {
         .route("/v1/readyz", get(readiness_details))
         .route("/metrics", get(metrics))
         .route("/internal/identity/link", post(link_identity))
+        .route("/internal/identity/device/v1", post(member_device))
         .route("/internal/client-ip/resolve", post(diagnose_client_ip))
         .route("/internal/maintenance", put(set_maintenance))
         .route("/internal/challenge/sites", put(set_challenge_site))

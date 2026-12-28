@@ -20,7 +20,72 @@ impl Challenge {
         decision: &Decision,
         context: Option<&CallContext>,
     ) -> Response<Body> {
+        if request
+            .headers()
+            .get("x-waf-device")
+            .is_some_and(|v| v == "forget")
+        {
+            if request.method() != Method::POST || !scope.allows_origin(request.headers()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            return match self.forget_device(scope, request.headers(), context).await {
+                Ok(cookie) => (
+                    StatusCode::NO_CONTENT,
+                    [
+                        (header::SET_COOKIE, cookie),
+                        (header::CACHE_CONTROL, "no-store".to_owned()),
+                    ],
+                )
+                    .into_response(),
+                Err(()) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            };
+        }
+        if request
+            .headers()
+            .get("x-waf-measurement")
+            .is_some_and(|v| v == "exit")
+        {
+            if request.method() != Method::POST || !scope.allows_origin(request.headers()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            if let Ok(Ok(bytes)) =
+                tokio::time::timeout(Duration::from_secs(1), to_bytes(request.into_body(), 4096))
+                    .await
+            {
+                if let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    if let Some(token) = body
+                        .get("token")
+                        .and_then(|v| v.as_str())
+                        .filter(|v| v.len() <= 2048)
+                    {
+                        if let Some(payload) = self.decode(token) {
+                            let fields: Vec<_> = payload.split('|').collect();
+                            if let ["challenge2", timestamp, ip, _, _, _, binding] =
+                                fields.as_slice()
+                            {
+                                if timestamp.parse::<i64>().is_ok_and(|ts| {
+                                    ts <= now_ms() + SKEW_MS && ts >= now_ms() - FRESH_MS - SKEW_MS
+                                }) && matches_ip(ip, scope.ip)
+                                    && *binding == scope.fingerprint
+                                {
+                                    let _ = self
+                                        .track_best_effort(
+                                            &scope.site,
+                                            token,
+                                            session_measurement::Event::Exit,
+                                            context,
+                                        )
+                                        .await;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return StatusCode::NO_CONTENT.into_response();
+        }
         self.attempts.fetch_add(1, Relaxed);
+        self.with_site_stats(&scope.site, |stats| stats.attempts += 1);
         let response = self
             .handle_proof(scope, request, database, decision, context)
             .await;
@@ -30,6 +95,11 @@ impl Challenge {
             .and_then(|value| value.to_str().ok())
         {
             self.record_rejection(reason);
+            self.with_site_stats(&scope.site, |stats| stats.rejected += 1);
+            tracing::debug!(site = %scope.site, reason, "challenge verification rejected");
+        } else if response.status().is_success() {
+            self.with_site_stats(&scope.site, |stats| stats.verified += 1);
+            tracing::debug!(site = %scope.site, "challenge verification succeeded");
         }
         response
     }
@@ -90,6 +160,7 @@ impl Challenge {
             }
         }
         let automated = automated_client(request.headers());
+        let device_headers = request.headers().clone();
         let body =
             match tokio::time::timeout(Duration::from_secs(5), to_bytes(request.into_body(), 4096))
                 .await
@@ -121,11 +192,20 @@ impl Challenge {
             return reject(StatusCode::BAD_REQUEST, "body", "bad request");
         };
         proof.behavior.webdriver |= automated;
+        let measurement_token = proof.token.clone();
         match self
             .verify_proof(scope, proof, database, decision, context)
             .await
         {
             Ok(cookie) => {
+                let _ = self
+                    .track_best_effort(
+                        &scope.site,
+                        &measurement_token,
+                        session_measurement::Event::Verified,
+                        context,
+                    )
+                    .await;
                 self.verified.fetch_add(1, Relaxed);
                 let mut response = json_response(StatusCode::OK, serde_json::json!({"ok":true}));
                 response
@@ -139,6 +219,15 @@ impl Challenge {
                     header::SET_COOKIE,
                     HeaderValue::from_bytes(cookie.as_bytes()).expect("valid challenge cookie"),
                 );
+                if let Some(device_cookie) = self
+                    .device_cookie_after_proof(scope, &device_headers, context)
+                    .await
+                {
+                    response.headers_mut().append(
+                        header::SET_COOKIE,
+                        HeaderValue::from_str(&device_cookie).expect("valid device cookie"),
+                    );
+                }
                 response
             }
             Err(error) => error.into_response(),

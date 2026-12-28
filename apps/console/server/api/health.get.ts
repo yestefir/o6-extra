@@ -6,6 +6,11 @@ type Challenge = {
   pages_issued_total: number; verification_attempts_total: number; verified_total: number
   storage_errors_total: number; solve_duration_count: number; solve_duration_sum_seconds: number
   rejected_total: Record<string, number>
+  site_stats?: Record<string, { pages: number; attempts: number; verified: number; rejected: number; decisions: Record<string, number> }>
+  site_stats_dropped_total?: number
+  measurement_errors_total?: number
+  device_recognition_enabled?: boolean; device_issued_total?: number; device_recognized_total?: number; device_storage_errors_total?: number
+  measurement?: { available: boolean; reason?: string; stale?: boolean; refreshing?: boolean; last_success_ms?: number | null; from_ms?: number; until_ms?: number; sites?: Record<string, { counts: { pending: number; verified: number; reported_exit: number; unknown: number }; reported_exit_rate: number | null }> }
 }
 
 function replicas(setting: string) {
