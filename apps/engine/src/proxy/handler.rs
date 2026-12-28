@@ -175,9 +175,16 @@ impl<'a> Exchange<'a> {
                 Some(frameworks) => {
                     frameworks.observe_request(&site.site.name, &info);
                     let view = frameworks.view(&site.site.name);
-                    runtime.session_filtered(info, |playbook| view.allows(playbook))
+                    runtime.session_filtered(info, |playbook| {
+                        site.site
+                            .allows_playbook_framework(playbook.framework.as_deref())
+                            && view.allows(playbook)
+                    })
                 }
-                None => runtime.session(info),
+                None => runtime.session_filtered(info, |playbook| {
+                    site.site
+                        .allows_playbook_framework(playbook.framework.as_deref())
+                }),
             };
             std::sync::Mutex::new(session)
         });
