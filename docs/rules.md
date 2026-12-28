@@ -85,9 +85,13 @@ An exclusion with a path and no rule selector skips **every** rule within its
 scope. Exclusions narrowed by method or target do not apply to response leak
 rules.
 
-For headers and bodies, the default null-byte rule treats Base64-decoded null
+For all request targets, the default null-byte rule treats Base64-decoded null
 bytes as traversal indicators only in textual data. The rule continues to
 check explicit percent-encoded null markers.
+
+Response leak signatures also inspect request bodies to catch uploaded secrets.
+The stack-trace signature is limited to responses because client error telemetry
+can legitimately contain stack traces.
 
 The libinjection SQL heuristic also evaluates Base64-decoded text. Explicit
 request signatures still examine binary Base64 candidates. The

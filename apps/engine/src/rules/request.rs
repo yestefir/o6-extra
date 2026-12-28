@@ -207,11 +207,7 @@ impl RuleSet {
                 let matches_input = inputs.iter().any(|(target, value, binary)| {
                     rule.targets(*target)
                         && scope.permits(rule, Some(*target))
-                        && matches_request_input(
-                            rule,
-                            value,
-                            *binary && matches!(target, Target::Headers | Target::Body),
-                        )
+                        && matches_request_input(rule, value, *binary)
                 });
                 matches_input
                     || (rule.request_detector() == RequestDetector::Libinjection

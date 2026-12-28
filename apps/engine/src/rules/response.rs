@@ -34,6 +34,9 @@ impl RuleSet {
     pub(super) fn stored_leak(&self, text: &str, scope: &Scope<'_>) -> Option<&Rule> {
         self.responses.iter().find(|rule| {
             rule.min_status == 0
+                // Client error telemetry legitimately contains stack traces. Keep
+                // inspecting responses, but don't treat uploaded traces as leaks.
+                && rule.name != "leak-stack-trace"
                 && rule.response_targets(Target::Body)
                 && scope.permits(rule, Some(Target::Body))
                 && rule.matches(text)

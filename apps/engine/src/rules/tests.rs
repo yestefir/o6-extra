@@ -465,6 +465,69 @@ fn default_null_byte_rule_still_checks_textual_request_data() {
 }
 
 #[test]
+fn profile_path_is_not_a_binary_base64_null_byte() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let uri: Uri = "/user/profile/KadirYALCN".parse().unwrap();
+    let scope = Scope::new(&categories, &[], &Method::GET, uri.path());
+    assert!(
+        rules
+            .request_head(&uri, &HeaderMap::new(), &scope)
+            .is_none()
+    );
+    let attack: Uri = "/user/profile/name%00suffix".parse().unwrap();
+    assert_eq!(
+        rules
+            .request_head(&attack, &HeaderMap::new(), &scope)
+            .unwrap()
+            .name,
+        "traversal-null-byte"
+    );
+}
+
+#[test]
+fn client_stack_trace_telemetry_is_allowed_but_response_leaks_are_blocked() {
+    let rules = default_rule_set();
+    let categories = HashMap::new();
+    let uri: Uri = "/proxy/telemetry/log".parse().unwrap();
+    let scope = Scope::new(&categories, &[], &Method::POST, uri.path());
+    let body = br#"{"level":"error","stack":"Error: React error\n    at app.js:12:34"}"#;
+    assert!(
+        rules
+            .request_sample(&uri, &HeaderMap::new(), body, "application/json", &scope)
+            .is_none()
+    );
+    assert!(
+        rules
+            .request_body(body, "application/json", &scope)
+            .is_none()
+    );
+    assert!(
+        rules
+            .request_body_window(body, "application/json", &scope)
+            .is_none()
+    );
+    assert_eq!(
+        rules
+            .response_body(200, b"    at app.js:12:34", &scope)
+            .unwrap()
+            .name,
+        "leak-stack-trace"
+    );
+    assert_eq!(
+        rules
+            .request_body(
+                b"AWS_SECRET_ACCESS_KEY=abcdefgh12345678",
+                "text/plain",
+                &scope
+            )
+            .unwrap()
+            .name,
+        "leak-dotenv"
+    );
+}
+
+#[test]
 fn default_rule_corpus_allows_normal_web_flows_and_blocks_attacks() {
     let rules = default_rule_set();
     let categories = HashMap::new();
