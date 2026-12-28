@@ -10,6 +10,18 @@ fn site(name: &str, host: &str) -> Site {
     .unwrap()
 }
 
+#[test]
+fn site_can_disable_a_framework_before_detection() {
+    let site: Site = serde_yaml::from_str(
+        "name: front\nlisten: '127.0.0.1:8080'\nupstream: 'http://127.0.0.1:3000'\ndisabled_frameworks: [wordpress]\n",
+    ).unwrap();
+    assert!(!site.allows_playbook_framework(Some("wordpress")));
+    assert!(site.allows_playbook_framework(Some("nextjs")));
+    assert!(site.allows_playbook_framework(None));
+    let restored: Site = serde_yaml::from_str(&serde_yaml::to_string(&site).unwrap()).unwrap();
+    assert!(!restored.allows_playbook_framework(Some("wordpress")));
+}
+
 fn config_file(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("waf.yml");
     std::fs::write(

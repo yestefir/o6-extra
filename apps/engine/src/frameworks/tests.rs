@@ -136,6 +136,38 @@ fn everything_runs_while_a_site_is_unknown() {
 }
 
 #[test]
+fn nextjs_suppresses_wordpress_playbooks_even_if_both_are_detected() {
+    let root = tree("nextjs-wordpress");
+    for (name, marker) in [("nextjs", "Next.js"), ("wordpress", "WordPress")] {
+        let dir = root.join(name);
+        fs::create_dir_all(dir.join("info")).unwrap();
+        fs::write(
+            dir.join("info/info.yml"),
+            format!("name: {name}\ndetect:\n  threshold: 1\n  signals:\n    - {{in: response_header, name: x-powered-by, match: '{marker}'}}\n"),
+        ).unwrap();
+        let playbooks = dir.join("playbooks/hardening");
+        fs::create_dir_all(&playbooks).unwrap();
+        fs::write(
+            playbooks.join("p.wxs"),
+            PLAYBOOK.replace("NAME", &format!("{name}_guard")),
+        )
+        .unwrap();
+    }
+    let (registry, runtime) = runtime(&root);
+    assert!(names(&registry, "unknown", &runtime).contains(&"wordpress_guard".to_owned()));
+    registry.observe_response("next", &powered_by("Next.js"), true);
+    let next = names(&registry, "next", &runtime);
+    assert!(next.contains(&"nextjs_guard".to_owned()));
+    assert!(!next.contains(&"wordpress_guard".to_owned()));
+    registry.observe_response("next", &powered_by("WordPress"), true);
+    let mixed = names(&registry, "next", &runtime);
+    assert!(!mixed.contains(&"wordpress_guard".to_owned()));
+    assert!(mixed.contains(&"nextjs_guard".to_owned()));
+    registry.observe_response("wp", &powered_by("WordPress"), true);
+    assert!(names(&registry, "wp", &runtime).contains(&"wordpress_guard".to_owned()));
+}
+
+#[test]
 fn a_fixed_version_leaves_out_the_playbook_of_a_fixed_advisory() {
     let root = tree("version");
     let (registry, runtime) = runtime(&root);

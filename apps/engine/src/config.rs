@@ -377,6 +377,9 @@ pub struct Site {
     /// Overrides the global `mode` for this site.
     pub mode: Option<Mode>,
     pub rules_overlay_dir: Option<PathBuf>,
+    /// Framework playbooks disabled for this site, including before detection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_frameworks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paths: Option<crate::path_policy::SitePaths>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -427,6 +430,10 @@ pub struct Site {
 }
 
 impl Site {
+    pub fn allows_playbook_framework(&self, framework: Option<&str>) -> bool {
+        framework.is_none_or(|name| !self.disabled_frameworks.iter().any(|item| item == name))
+    }
+
     pub fn categories(&self, defaults: &HashMap<String, bool>) -> HashMap<String, bool> {
         let mut categories = defaults.clone();
         categories.extend(self.rules.clone());

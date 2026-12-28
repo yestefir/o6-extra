@@ -58,7 +58,13 @@ requests it receives and the responses its upstream sends:
   version is inside a range of that advisory in `advisories.json`. A playbook
   in a folder with no advisory (`hardening/`) always runs.
 
-What is not known is never a reason to leave a playbook out: a site that has
+When Next.js is detected, WordPress playbooks stay off even if WordPress is
+also detected. Sites that serve both frameworks should use separate site entries
+if they need WordPress playbooks. For a site known in advance not to run a
+framework, `disabled_frameworks: [wordpress]` on its site entry disables those
+playbooks from startup.
+
+Otherwise, what is not known is never a reason to leave a playbook out: a site that has
 shown nothing yet, an unknown version or an advisory range the engine cannot
 read all leave the playbooks on. What a site has learned is kept in memory and
 learned again after a restart. A framework folder with a broken `info.yml`
