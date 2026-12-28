@@ -12,7 +12,10 @@ function page() {
   const documentHandlers = {};
   const buttonHandlers = {};
   let submitted;
-  const button = { addEventListener: (name, fn) => { buttonHandlers[name] = fn; } };
+  const button = {
+    addEventListener: (name, fn) => { buttonHandlers[name] = fn; },
+    getBoundingClientRect: () => ({ left: 100, right: 360, top: 200, bottom: 260 })
+  };
   const elements = { 'human-check': {}, 'human-check-button': button };
   const document = {
     visibilityState: 'visible',
@@ -53,10 +56,27 @@ test('only trusted pointer events are counted for a trusted click', async () => 
   p.documentHandlers.pointerdown({ isTrusted: false, pointerType: 'mouse' });
   p.documentHandlers.pointerdown({ isTrusted: true, pointerType: 'mouse' });
   p.advance();
-  p.buttonHandlers.click({ isTrusted: true, detail: 1, pointerType: 'mouse' });
+  p.buttonHandlers.click({ isTrusted: true, detail: 1, pointerType: 'mouse', clientX: 200, clientY: 220 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(p.submitted().behavior.pointer_events, 1);
   assert.equal(p.submitted().behavior.target_hits, 1);
+});
+
+test('touch activation inside the button records a target hit', async () => {
+  const p = page();
+  p.documentHandlers.pointerdown({ isTrusted: true, pointerType: 'touch' });
+  p.advance();
+  p.buttonHandlers.click({ isTrusted: true, detail: 1, pointerType: 'touch', clientX: 130, clientY: 240 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.submitted().behavior.interaction_mode, 'touch');
+  assert.equal(p.submitted().behavior.target_hits, 1);
+});
+
+test('pointer activation outside the button does not start verification', async () => {
+  const p = page();
+  p.buttonHandlers.click({ isTrusted: true, detail: 1, clientX: 50, clientY: 220 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.submitted(), undefined);
 });
 
 test('trusted keyboard activation works without fabricated pointer events', async () => {

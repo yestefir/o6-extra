@@ -137,7 +137,7 @@
   function fail(msg, waitSeconds) {
     hasFailed = true;
     var box = RT.el("human-check-box");
-    if (box) box.className = "check-box";
+    if (box) box.className = "check-box failed";
     var label = RT.el("human-check-label");
     if (label) label.textContent = "I am human";
     if (humanButton && !(waitSeconds > 0)) humanButton.disabled = false;
@@ -251,6 +251,14 @@
     if (hasFailed) {
       location.reload();
       return;
+    }
+    // Check pointer and touch activation against the button's current bounds.
+    // Coordinates stay in the browser; only the aggregate target hit is sent.
+    if (event.detail !== 0) {
+      var rect = humanButton.getBoundingClientRect();
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) ||
+          event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) return;
     }
     // Keyboard and assistive-technology activation generally produces a
     // click with detail zero, without a preceding pointer event.
